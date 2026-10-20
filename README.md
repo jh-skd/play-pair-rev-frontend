@@ -2,7 +2,7 @@
 
 ## 项目概览
 
-PlayPair 是面向多人休闲出行的 AI 规划助手。本仓库负责 Web 原生前端，使用 pnpm 管理依赖、React 构建界面，并以 pen.ai 完成 UI 设计；原生桌面端计划后续通过 Tauri 提供。后端由独立仓库维护，不在本仓库实现。
+PlayPair 是面向多人休闲出行的 AI 规划助手。本仓库负责 Web 原生前端，使用 pnpm 管理依赖、React 构建界面，并以 pen.ai 完成 UI 设计；原生桌面端计划后续通过 Tauri 提供。后端由独立仓库维护，不在本仓库实现；前端通过后端契约使用第三方 API 能力，不直接与第三方 API 通信。
 
 当前代码保留 Vite、React 与 TypeScript 的初始脚手架，业务界面尚未开始实现。产品目标、里程碑与验收要求以 [ROADMAP.md](ROADMAP.md) 为准，架构与工程边界以 [AGENTS.md](AGENTS.md) 为准。
 
