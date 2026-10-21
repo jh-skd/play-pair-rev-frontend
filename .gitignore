@@ -11,6 +11,12 @@ node_modules
 dist
 dist-ssr
 *.local
+.env
+.env.*
+!.env.example
+/output/
+/.playwright-cli/
+/src-tauri/target/
 
 # Editor directories and files
 .vscode/*
