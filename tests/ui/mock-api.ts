@@ -3,7 +3,7 @@ import type { PlanDraft, PlanningState, Trip, User } from '../../src/domain'
 
 const testOrigin = 'http://127.0.0.1:5191'
 const sessionKey = 'playpair.m1.session.v1'
-const testUser: User = { id: 'user-ui', email: 'ui-fixture@example.test', created_at: '2026-10-01T00:00:00Z' }
+const testUser: User = { id: 'user-ui', role: 'member', email: 'ui-fixture@example.test', created_at: '2026-10-01T00:00:00Z' }
 
 export const tripA: Trip = {
   id: 'trip-a', owner_id: testUser.id, idea: 'A 杭州周末出行', revision: 1,
