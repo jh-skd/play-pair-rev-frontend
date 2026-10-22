@@ -54,3 +54,45 @@ describe('M1 API client', () => {
     await expect(client.logout('token-1')).resolves.toBeUndefined()
   })
 })
+
+
+describe('launch access contract', () => {
+  it.each([
+    ['pow_required', 403, '安全校验'],
+    ['pow_invalid', 400, '失效'],
+    ['quota_exceeded', 429, '额度'],
+    ['ai_disabled', 503, '暂停'],
+    ['forbidden', 403, '管理员权限'],
+  ])('gives %s a distinct safe message without leaking provider details', async (code, status, text) => {
+    const transport = createTransport(new Response(JSON.stringify({ error: code, detail: 'provider-secret' }), { status }))
+    const client = new ApiClient(transport.fetcher, '/api')
+    await expect(client.discuss('token', 'trip', { revision: 1, message: 'hello' })).rejects.toMatchObject({ code, message: expect.stringContaining(text) })
+    expect(transport.calls).toHaveLength(1)
+  })
+
+  it('submits registration code and structured proof without authentication', async () => {
+    const transport = createTransport(new Response('{}'))
+    const client = new ApiClient(transport.fetcher, '/api')
+    const body = { email: 'member@example.test', password: 'example-password', registration_code: 'once', pow: { nonce: 'nonce', solution: '123' } }
+    await client.register(body)
+    expect(JSON.parse(String(transport.calls[0][1]?.body))).toEqual(body)
+    expect(new Headers(transport.calls[0][1]?.headers).has('Authorization')).toBe(false)
+  })
+
+  it('uses authenticated administrative paths and preserves returned server config', async () => {
+    const calls: Array<[string, RequestInit | undefined]> = []
+    const config = { ai_enabled: false, account_daily: 0, global_daily: 0, model_calls: 4, search_calls: 3, pow_mode: 'all_ai' as const, pow_difficulty_bits: 12 }
+    const client = new ApiClient(async (input, init) => {
+      calls.push([String(input), init])
+      return init?.method === 'DELETE' ? new Response(null, { status: 204 }) : new Response(JSON.stringify(config))
+    }, '/api')
+    expect(await client.updateAIConfig('admin-token', config)).toEqual(config)
+    await client.listRegistrationCodes('admin-token')
+    await client.createRegistrationCode('admin-token')
+    await client.revokeRegistrationCode('admin-token', 'code/id')
+    await client.listAdminAudit('admin-token')
+    expect(calls.map(([url]) => url)).toEqual(['/api/admin/ai-config', '/api/admin/registration-codes', '/api/admin/registration-codes', '/api/admin/registration-codes/code%2Fid', '/api/admin/audit'])
+    for (const [, init] of calls) expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer admin-token')
+    expect(JSON.parse(String(calls[0][1]?.body))).toEqual(config)
+  })
+})

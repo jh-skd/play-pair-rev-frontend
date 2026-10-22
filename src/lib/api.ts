@@ -39,6 +39,12 @@ export class ApiError extends Error implements ApiErrorData {
 
 const apiErrorMessage = (code: string, status: number) => {
   const messages: Record<string, string> = {
+    request_cancelled: '操作已取消，可以重新尝试。',
+    forbidden: '没有管理员权限，请使用有权限的账号。',
+    pow_required: '需要安全校验，请完成校验后重试。',
+    pow_invalid: '安全校验已失效，请重新校验后重试。',
+    quota_exceeded: '今日 AI 额度已用尽，请在上海时间次日零点后再试；你仍可查看计划。',
+    ai_disabled: 'AI 讨论已暂停，你仍可查看计划和确认假设。',
     unauthenticated: '登录已过期，请重新登录。',
     not_found: '没有找到这条出行记录。',
     conflict: '记录刚刚发生了变化，请检查最新内容后再试。',
@@ -71,10 +77,14 @@ export class ApiClient {
       token?: string | null
       body?: unknown
       timeoutMs?: number
+      signal?: AbortSignal
     } = {},
   ): Promise<T> {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 15_000)
+    const cancel = () => controller.abort()
+    options.signal?.addEventListener('abort', cancel, { once: true })
+    if (options.signal?.aborted) controller.abort()
     const headers = new Headers({ Accept: 'application/json' })
     if (options.body !== undefined) headers.set('Content-Type', 'application/json')
     if (options.token) headers.set('Authorization', `Bearer ${options.token}`)
@@ -105,12 +115,41 @@ export class ApiClient {
     } catch (error) {
       if (error instanceof ApiError) throw error
       if (error instanceof DOMException && error.name === 'AbortError') {
-        throw new ApiError({ status: 408, code: 'request_timeout', inputSaved: false })
+        throw new ApiError({ status: 408, code: options.signal?.aborted ? 'request_cancelled' : 'request_timeout', inputSaved: false })
       }
       throw new ApiError({ status: 0, code: 'network_error', inputSaved: false })
     } finally {
       clearTimeout(timer)
+      options.signal?.removeEventListener('abort', cancel)
     }
+  }
+
+  createPoWChallenge(purpose: components['schemas']['PoWChallengeRequest']['purpose'], token?: string, signal?: AbortSignal) {
+    return this.request<components['schemas']['PoWChallenge']>('/pow/challenges', { method: 'POST', token, body: { purpose }, signal })
+  }
+
+  listRegistrationCodes(token: string) {
+    return this.request<components['schemas']['RegistrationCodeList']>('/admin/registration-codes', { token })
+  }
+
+  createRegistrationCode(token: string) {
+    return this.request<components['schemas']['RegistrationCodeCreated']>('/admin/registration-codes', { method: 'POST', token })
+  }
+
+  revokeRegistrationCode(token: string, id: string) {
+    return this.request<void>(`/admin/registration-codes/${encodeURIComponent(id)}`, { method: 'DELETE', token })
+  }
+
+  getAIConfig(token: string) {
+    return this.request<components['schemas']['AIConfig']>('/admin/ai-config', { token })
+  }
+
+  updateAIConfig(token: string, body: components['schemas']['UpdateAIConfigRequest']) {
+    return this.request<components['schemas']['AIConfig']>('/admin/ai-config', { method: 'PUT', token, body })
+  }
+
+  listAdminAudit(token: string) {
+    return this.request<components['schemas']['AdminAuditList']>('/admin/audit', { token })
   }
 
   register(body: RegisterBody) {

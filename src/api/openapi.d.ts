@@ -38,6 +38,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/pow/challenges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a proof-of-work challenge */
+        post: operations["createPoWChallenge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/users": {
         parameters: {
             query?: never;
@@ -101,6 +118,78 @@ export interface paths {
         post?: never;
         /** Revoke the current session */
         delete: operations["logout"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List administrator audit events */
+        get: operations["listAdminAudit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/registration-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List registration codes without plaintext */
+        get: operations["listRegistrationCodes"];
+        put?: never;
+        /** Create a one-time registration code */
+        post: operations["createRegistrationCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/registration-codes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke an available registration code */
+        delete: operations["revokeRegistrationCode"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/ai-config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read global AI configuration */
+        get: operations["getAIConfig"];
+        /** Update global AI configuration */
+        put: operations["updateAIConfig"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -243,10 +332,91 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        PoWChallengeRequest: {
+            /** @enum {string} */
+            purpose: "registration" | "ai_discussion";
+        };
+        PoWChallenge: {
+            nonce: string;
+            /** @enum {string} */
+            purpose: "registration" | "ai_discussion";
+            difficulty: number;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        PoWProof: {
+            nonce: string;
+            solution: string;
+        };
+        AIConfig: {
+            ai_enabled: boolean;
+            account_daily: number;
+            global_daily: number;
+            model_calls: number;
+            search_calls: number;
+            /** @enum {string} */
+            pow_mode: "off" | "registration_only" | "all_ai";
+            pow_difficulty_bits: number;
+        };
+        UpdateAIConfigRequest: {
+            ai_enabled: boolean;
+            account_daily: number;
+            global_daily: number;
+            model_calls: number;
+            search_calls: number;
+            /** @enum {string} */
+            pow_mode: "off" | "registration_only" | "all_ai";
+            pow_difficulty_bits: number;
+        };
+        /** @enum {string} */
+        RegistrationCodeState: "available" | "consumed" | "revoked";
+        RegistrationCode: {
+            id: string;
+            state: components["schemas"]["RegistrationCodeState"];
+            created_by: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            used_by?: string | null;
+        };
+        RegistrationCodeCreated: {
+            id: string;
+            state: components["schemas"]["RegistrationCodeState"];
+            created_by: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            used_by?: string | null;
+            plaintext: string;
+        };
+        RegistrationCodeList: {
+            codes: components["schemas"]["RegistrationCode"][];
+        };
+        AdminAuditEvent: {
+            id: string;
+            actor_id: string;
+            action: string;
+            target: string;
+            before: {
+                [key: string]: string;
+            };
+            after: {
+                [key: string]: string;
+            };
+            /** Format: date-time */
+            created_at: string;
+        };
+        AdminAuditList: {
+            events: components["schemas"]["AdminAuditEvent"][];
+        };
         RegisterRequest: {
             /** Format: email */
             email: string;
             password: string;
+            registration_code: string;
+            pow?: components["schemas"]["PoWProof"];
         };
         LoginRequest: {
             /** Format: email */
@@ -260,6 +430,8 @@ export interface components {
         User: {
             id: string;
             email: string;
+            /** @enum {string} */
+            role: "member" | "admin";
             /** Format: date-time */
             created_at: string;
         };
@@ -303,6 +475,7 @@ export interface components {
             /** Format: int64 */
             revision: number;
             message: string;
+            pow?: components["schemas"]["PoWProof"];
         };
         ConfirmAssumptionsRequest: {
             /** Format: int64 */
@@ -412,7 +585,7 @@ export interface components {
             error: components["schemas"]["ErrorResponseError"];
         };
         /** @enum {string} */
-        ErrorResponseError: "invalid_json" | "request_too_large" | "unsupported_media_type" | "invalid_input" | "unauthenticated" | "not_found" | "conflict" | "dependency_unavailable" | "rate_limited" | "method_not_allowed" | "internal_server_error";
+        ErrorResponseError: "invalid_json" | "request_too_large" | "unsupported_media_type" | "invalid_input" | "unauthenticated" | "not_found" | "conflict" | "forbidden" | "pow_required" | "pow_invalid" | "dependency_unavailable" | "rate_limited" | "method_not_allowed" | "internal_server_error";
         PlanningError: {
             error: components["schemas"]["ErrorResponseError"];
             input_saved: boolean;
@@ -486,6 +659,15 @@ export interface components {
         };
         /** @description Write request is not application/json */
         UnsupportedMediaType: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+        /** @description Authenticated account lacks administrator permission */
+        Forbidden: {
             headers: {
                 [name: string]: unknown;
             };
@@ -582,6 +764,37 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    createPoWChallenge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PoWChallengeRequest"];
+            };
+        };
+        responses: {
+            /** @description Challenge created */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PoWChallenge"];
+                };
+            };
+            400: components["responses"]["InvalidJSON"];
+            401: components["responses"]["Unauthenticated"];
+            415: components["responses"]["UnsupportedMediaType"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
     registerUser: {
         parameters: {
             query?: never;
@@ -675,6 +888,159 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthenticated"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listAdminAudit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Administrator audit events */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAuditList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listRegistrationCodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Registration code states */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegistrationCodeList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Error"];
+        };
+    };
+    createRegistrationCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Registration code created; plaintext is returned once */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegistrationCodeCreated"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Error"];
+        };
+    };
+    revokeRegistrationCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Registration code revoked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getAIConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description AI configuration */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIConfig"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Error"];
+        };
+    };
+    updateAIConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateAIConfigRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated AI configuration */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIConfig"];
+                };
+            };
+            400: components["responses"]["InvalidJSON"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };
