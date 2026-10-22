@@ -43,7 +43,7 @@ Tauri 与 Web 共用 `dist/`。Web 使用 BrowserRouter 和相对 `/api`；Tauri
 
 ### 设计与素材
 
-`design/PlayPair-M1-Workspace.pen` 已建立并保存在本仓库，包含登录、M1 讨论工作区与计划检查三屏。登录界面从 React 页面导入为可编辑图层；讨论与计划页依据已有 React M1 实现重建。尚未验证 Pen → 标准 React/TypeScript 代码生成的完整流程，不能将手工同步等同于已完成设计源头要求。2026 年 10 月 21 日的易读性、折叠详情和键盘交互修复已在 React 完成；本轮 Pen MCP 无法连接应用，设计文件尚未同步这些变更。CC0 朋友野餐照片仅作氛围图，来源和使用边界见 `THIRD-PARTY.md`。
+`design/Play Pair-M1-Workspace.pen` 已建立并保存在本仓库，包含登录、M1 讨论工作区与计划检查三屏。登录界面从 React 页面导入为可编辑图层；讨论与计划页依据已有 React M1 实现重建。尚未验证 Pen → 标准 React/TypeScript 代码生成的完整流程，不能将手工同步等同于已完成设计源头要求。2026 年 10 月 21 日的易读性、折叠详情和键盘交互修复已在 React 完成；本轮 Pen MCP 无法连接应用，设计文件尚未同步这些变更。CC0 朋友野餐照片仅作氛围图，来源和使用边界见 `THIRD-PARTY.md`。
 
 ### 验收边界
 

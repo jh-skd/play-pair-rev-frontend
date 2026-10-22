@@ -464,9 +464,9 @@ function App() {
       ) : (
         <div className="app-frame" inert={creating}>
           <aside className="sidebar">
-            <Link to="/" className="brand" aria-label="PlayPair 首页">
+            <Link to="/" className="brand" aria-label="Play Pair 首页">
               <span className="brand-mark"><Compass size={19} strokeWidth={2.2} /></span>
-              <span>PlayPair</span>
+              <span>Play Pair</span>
             </Link>
 
             <button className="new-trip-button" onClick={(event) => openCreateDialog(event.currentTarget)}>
@@ -638,12 +638,12 @@ function AuthScreen({ onSignedIn, initialError }: { onSignedIn: (token: string, 
       <div className="auth-visual">
         <img src="/assets/friends-outdoors.jpg" alt="朋友们在户外草地上野餐交流" />
         <div className="auth-photo-shade" />
-        <div className="auth-brand"><span className="brand-mark"><Compass size={19} /></span><span>PlayPair</span></div>
+        <div className="auth-brand"><span className="brand-mark"><Compass size={19} /></span><span>Play Pair</span></div>
         <div className="auth-image-caption"><span>先有一个念头</span><span className="caption-divider" /><span>再一起走成计划</span></div>
       </div>
       <div className="auth-panel">
         <div className="auth-form-wrap">
-          <div className="auth-mobile-brand"><span className="brand-mark"><Compass size={19} /></span><span>PlayPair</span></div>
+          <div className="auth-mobile-brand"><span className="brand-mark"><Compass size={19} /></span><span>Play Pair</span></div>
           <span className="eyebrow">AI 出行规划</span>
           <h1>{mode === 'login' ? '继续你的计划' : '创建一个账号'}</h1>
           <p className="auth-copy">把不完整的点子，一步步聊成可以出发的计划。</p>
@@ -809,7 +809,7 @@ function TripView({
   async function exportPlan() {
     if (!planning?.published) return
     const content = renderPlanMarkdown(planning.published.plan)
-    const safeTitle = (planning.published.plan.title || 'PlayPair-出行计划').replace(/[\\/:*?"<>|]/g, '-').slice(0, 60)
+    const safeTitle = (planning.published.plan.title || 'Play Pair-出行计划').replace(/[\\/:*?"<>|]/g, '-').slice(0, 60)
     try {
       const saved = await saveTextFile(`${safeTitle}.md`, content)
       if (saved) onToast('计划已导出。')
@@ -852,7 +852,7 @@ function TripView({
               ) : planning.messages.map((item, index) => (
                 <article className={`message ${item.role}`} key={`${planning.revision}-${index}`}>
                   {item.role === 'assistant' && <span className="assistant-avatar"><Sparkles size={15} /></span>}
-                  <div className="message-body"><div className="message-role">{item.role === 'assistant' ? 'PlayPair' : '你'}</div><p>{item.content}</p></div>
+                  <div className="message-body"><div className="message-role">{item.role === 'assistant' ? 'Play Pair' : '你'}</div><p>{item.content}</p></div>
                 </article>
               ))}
               {loading && !solving && <div className="thinking-row"><span className="typing-dots"><i /><i /><i /></span><span>正在整理这次出行…</span></div>}

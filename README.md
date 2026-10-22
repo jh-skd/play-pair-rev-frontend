@@ -1,12 +1,12 @@
-# PlayPair 前端
+# Play Pair 前端
 
 ## 项目概览
 
-本仓库是独立的 PlayPair Web/桌面前端：pnpm 管理依赖，React + TypeScript 生成页面，Vite 构建唯一的 `dist/`；Tauri 消费同一产物提供桌面壳。Web 使用 BrowserRouter，Tauri 使用 HashRouter。桌面 HTTP、文件保存等能力收敛在 `src/platform/`。
+本仓库是独立的 Play Pair Web/桌面前端：pnpm 管理依赖，React + TypeScript 生成页面，Vite 构建唯一的 `dist/`；Tauri 消费同一产物提供桌面壳。Web 使用 BrowserRouter，Tauri 使用 HashRouter。桌面 HTTP、文件保存等能力收敛在 `src/platform/`。
 
 M1 界面消费后端账号、个人出行点子、AI 讨论、草稿/假设确认和 V1 发布接口。注册需要一次性注册码；服务端要求安全校验时，前端通过可取消的 Worker 求解 PoW。管理员可通过 `/admin` 管理注册码、AI 设置和查看操作记录，普通账号不提供管理入口。OpenAPI 固定快照位于 `contracts/play-pair-api.yaml`，DTO 由 `src/api/openapi.d.ts` 生成；密钥、数据库、AI provider 和出行规则仍归后端仓库。
 
-当前 Pen 设计文件位于 `design/PlayPair-M1-Workspace.pen`，包含登录、讨论工作区、计划检查三屏。登录页由本地 React 页面导入为可编辑图层，讨论与计划页依据已有 M1 实现重建。Pen → React 的代码生成闭环尚未验证；本轮易读性与交互修复已落在 React 中，因 Pen 应用连接不可用，设计文件仍待同步，详见 CHANGELOG。
+当前 Pen 设计文件位于 `design/Play Pair-M1-Workspace.pen`，包含登录、讨论工作区、计划检查三屏。登录页由本地 React 页面导入为可编辑图层，讨论与计划页依据已有 M1 实现重建。Pen → React 的代码生成闭环尚未验证；本轮易读性与交互修复已落在 React 中，因 Pen 应用连接不可用，设计文件仍待同步，详见 CHANGELOG。
 
 ## 快速开始
 
@@ -78,7 +78,7 @@ Tauri 的 `frontendDist` 指向 `../dist`，构建前执行 `pnpm build`。桌�
 
 - [AGENTS.md](AGENTS.md)：仓库架构、职责和实施约束。
 - [CHANGELOG.md](CHANGELOG.md)：实现状态、使用方式与边界。
-- [ROADMAP.md](ROADMAP.md)：PlayPair 产品目标与里程碑。
-- [design/PlayPair-M1-Workspace.pen](design/PlayPair-M1-Workspace.pen)：Pen 设计文件，与 React 前端同库维护。
+- [ROADMAP.md](ROADMAP.md)：Play Pair 产品目标与里程碑。
+- [design/Play Pair-M1-Workspace.pen](<design/Play Pair-M1-Workspace.pen>)：Pen 设计文件，与 React 前端同库维护。
 - [contracts/README.md](contracts/README.md)：前端 API 快照的来源与更新流程。
-- [PlayPair 1.0 项目框架说明](docs/PlayPair_1.0_模块化框架说明.docx)：产品框架原始资料。
+- [Play Pair 1.0 项目框架说明](<docs/Play Pair_1.0_模块化框架说明.docx>)：产品框架原始资料。

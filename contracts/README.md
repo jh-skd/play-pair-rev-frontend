@@ -1,4 +1,4 @@
-# PlayPair API Contract
+# Play Pair API Contract
 
 `play-pair-api.yaml` is a vendored snapshot of the canonical contract in
 `Jason-skd/play-pair-rev`. The exact source commit is recorded in

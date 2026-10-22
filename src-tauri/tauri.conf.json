@@ -1,6 +1,6 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "PlayPair",
+  "productName": "Play Pair",
   "version": "0.1.0",
   "identifier": "com.playpair.app",
   "build": {
@@ -13,7 +13,7 @@
     "withGlobalTauri": false,
     "windows": [
       {
-        "title": "PlayPair",
+        "title": "Play Pair",
         "width": 1260,
         "height": 820,
         "minWidth": 360,

@@ -1,4 +1,4 @@
-docs/PlayPair_1.0_模块化框架说明.docx filter=lfs diff=lfs merge=lfs -text
+"docs/Play Pair_1.0_模块化框架说明.docx" filter=lfs diff=lfs merge=lfs -text
 /src/api/openapi.d.ts text eol=lf
 /contracts/*.yaml text eol=lf
 *.pen -text
