@@ -21,6 +21,9 @@ import type { PlanDraft, PlanningState, Trip, User } from './domain'
 import { ApiError, api, getAssumptionIds } from './lib/api'
 import { platform } from './platform/runtime'
 import { saveTextFile } from './platform/save-file'
+import { AdminConsole } from './features/admin/AdminConsole'
+import { useProofAction } from './lib/use-proof-action'
+import { PoWError } from './lib/pow'
 import './App.css'
 
 const SESSION_KEY = 'playpair.m1.session.v1'
@@ -47,6 +50,7 @@ function formatMoney(value?: number, currency = 'CNY') {
 }
 
 function errorText(error: unknown) {
+  if (error instanceof PoWError) return error.message
   if (error instanceof ApiError) {
     if (error.code === 'network_error' || error.code === 'request_timeout') {
       return platform.isDesktop
@@ -62,6 +66,7 @@ function App() {
   const navigate = useNavigate()
   const location = useLocation()
   const [initialToken] = useState(() => sessionStorage.getItem(SESSION_KEY))
+  const sessionEpoch = useRef(0)
   const [authReady, setAuthReady] = useState(() => !initialToken)
   const [token, setToken] = useState<string | null>(initialToken)
   const [sessionRestoreError, setSessionRestoreError] = useState('')
@@ -84,6 +89,7 @@ function App() {
   const [planningError, setPlanningError] = useState('')
   const [planningErrorTripId, setPlanningErrorTripId] = useState<string | null>(null)
   const [toast, setToast] = useState('')
+  const [aiDisabled, setAIDisabled] = useState(false)
 
   const openCreateDialog = (trigger: HTMLElement) => {
     createDialogTriggerRef.current = trigger
@@ -134,8 +140,15 @@ function App() {
   }, [creating])
 
   const clearSession = useCallback(() => {
+    sessionEpoch.current += 1
+    setListBusy(false)
+    setListError('')
+    setHasMoreTrips(false)
+    setCreating(false)
+    setToast('')
     sessionStorage.removeItem(SESSION_KEY)
     setToken(null)
+    setAIDisabled(false)
     setUser(null)
     setTrips([])
     setSelectedTrip(null)
@@ -153,22 +166,25 @@ function App() {
   }, [clearSession])
 
   const loadTrips = useCallback(async (sessionToken: string, append = false) => {
+    const epoch = sessionEpoch.current
     const offset = append ? nextOffset : 0
     setListBusy(true)
     setListError('')
     try {
       const result = await api.listTrips(sessionToken, offset, 50)
+      if (epoch !== sessionEpoch.current) return
       setTrips((current) => append ? [...current, ...result.trips] : result.trips)
       setNextOffset(offset + result.trips.length)
       setHasMoreTrips(result.trips.length === 50)
     } catch (error) {
+      if (epoch !== sessionEpoch.current) return
       if (error instanceof ApiError && error.status === 401) {
         clearSession()
         return
       }
       setListError(errorText(error))
     } finally {
-      setListBusy(false)
+      if (epoch === sessionEpoch.current) setListBusy(false)
     }
   }, [clearSession, nextOffset])
 
@@ -223,6 +239,7 @@ function App() {
   const currentPlanningContextRef = useRef(planningContext)
   const [busyPlanningContext, setBusyPlanningContext] = useState<typeof planningContext | null>(null)
   const planningBusy = busyPlanningContext === planningContext
+  const proofAction = useProofAction(planningContext)
 
   useLayoutEffect(() => {
     currentPlanningContextRef.current = planningContext
@@ -264,11 +281,14 @@ function App() {
   }, [activeId, expireIfUnauthorized, token])
 
   async function handleSignedIn(nextToken: string, nextUser: User) {
+    sessionEpoch.current += 1
+    const epoch = sessionEpoch.current
     sessionStorage.setItem(SESSION_KEY, nextToken)
     setToken(nextToken)
     setUser(nextUser)
     setSessionRestoreError('')
     await loadTrips(nextToken)
+    if (epoch !== sessionEpoch.current) return
     navigate('/', { replace: true })
   }
 
@@ -332,8 +352,9 @@ function App() {
     setBusyPlanningContext(planningContext)
     setPlanningError('')
     try {
-      const state = await api.discuss(token, selectedTrip.id, { revision: planning.revision, message })
+      const state = await proofAction.run('ai_discussion', (pow) => api.discuss(token, selectedTrip.id, { revision: planning.revision, message, ...(pow ? { pow } : {}) }), token)
       if (!isCurrentPlanningContext()) return false
+      setAIDisabled(false)
       setPlanning(state)
       setPlanningTripId(selectedTrip.id)
       setSelectedTrip((current) => current?.id === selectedTrip.id ? { ...current, revision: state.revision, updated_at: new Date().toISOString() } : current)
@@ -341,6 +362,7 @@ function App() {
       return true
     } catch (error) {
       if (!isCurrentPlanningContext()) return false
+      if (error instanceof ApiError && error.code === 'ai_disabled') setAIDisabled(true)
       if (expireIfUnauthorized(error)) {
         return false
       } else if (error instanceof ApiError && error.status === 503 && error.inputSaved) {
@@ -476,6 +498,7 @@ function App() {
             {listError && <p className="sidebar-error" role="alert">{listError}</p>}
             <div className="sidebar-spacer" />
 
+            {user.role === 'admin' && <Link to="/admin" className="admin-nav-link">管理控制台</Link>}
             <div className="account-row">
               <span className="account-avatar">{user.email.slice(0, 1).toUpperCase()}</span>
               <span className="account-email">{user.email}</span>
@@ -489,13 +512,16 @@ function App() {
           <main className="main-area">
             <header className="topbar">
               <div className="breadcrumb">
-                <span>出行规划</span>
-                {selectedTrip && <><span className="breadcrumb-slash">/</span><span className="breadcrumb-current">{selectedTrip.idea}</span></>}
+                <span>{location.pathname === '/admin' ? '管理控制台' : '出行规划'}</span>
+                {activeId && selectedTrip && <><span className="breadcrumb-slash">/</span><span className="breadcrumb-current">{selectedTrip.idea}</span></>}
               </div>
               <div className="service-state">M1 · 个人计划</div>
             </header>
 
             <Routes>
+              <Route path="/admin" element={user.role === 'admin'
+                ? <AdminConsole key={token} token={token} onUnauthorized={clearSession} onAIConfigChange={(enabled) => setAIDisabled(!enabled)} />
+                : <section className="home-view"><h1>没有管理员权限</h1><p>此页面仅对管理员开放。</p><Link className="text-action" to="/">返回我的出行</Link></section>} />
               <Route path="/" element={(
                 <HomeView
                   email={user.email}
@@ -518,6 +544,9 @@ function App() {
                   onConfirm={(ids) => void confirmAssumptions(ids)}
                   onPublish={() => void publishPlan()}
                   onToast={setToast}
+                  aiDisabled={aiDisabled}
+                  solving={proofAction.solving}
+                  onCancelProof={proofAction.cancel}
                 />
               )} />
               <Route path="*" element={<HomeView email={user.email} trips={trips} busy={listBusy} onCreate={(trigger) => openCreateDialog(trigger)} onOpen={(trip) => navigate(`/trips/${encodeURIComponent(trip.id)}`)} onRefresh={() => void loadTrips(token)} />} />
@@ -571,6 +600,8 @@ function AuthScreen({ onSignedIn, initialError }: { onSignedIn: (token: string, 
   const [mode, setMode] = useState<'login' | 'register'>('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [registrationCode, setRegistrationCode] = useState('')
+  const proofAction = useProofAction(mode)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(initialError)
 
@@ -585,12 +616,18 @@ function AuthScreen({ onSignedIn, initialError }: { onSignedIn: (token: string, 
       }
     }
     setBusy(true)
+    let registered = false
     try {
-      if (mode === 'register') await api.register({ email: email.trim(), password })
+      if (mode === 'register') {
+        await proofAction.run('registration', (pow) => api.register({ email: email.trim(), password, registration_code: registrationCode.trim(), ...(pow ? { pow } : {}) }))
+        registered = true
+        setRegistrationCode('')
+        setMode('login')
+      }
       const session = await api.login({ email: email.trim(), password })
       await onSignedIn(session.token, session.user)
     } catch (cause) {
-      setError(cause instanceof ApiError && cause.status === 401 ? '邮箱或密码不正确。' : errorText(cause))
+      setError(registered ? `账号已创建，请直接登录。${errorText(cause)}` : cause instanceof ApiError && cause.status === 401 ? '邮箱或密码不正确。' : errorText(cause))
     } finally {
       setBusy(false)
     }
@@ -612,10 +649,12 @@ function AuthScreen({ onSignedIn, initialError }: { onSignedIn: (token: string, 
           <p className="auth-copy">把不完整的点子，一步步聊成可以出发的计划。</p>
           <form className="auth-form" onSubmit={(event) => void submit(event)}>
             <label className="field-label" htmlFor="email">邮箱</label>
-            <input id="email" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} />
+            <input disabled={busy} id="email" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} />
             <label className="field-label" htmlFor="password">密码</label>
-            <input id="password" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required value={password} onChange={(event) => setPassword(event.target.value)} />
+            <input disabled={busy} id="password" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required value={password} onChange={(event) => setPassword(event.target.value)} />
             {mode === 'register' && <p className="field-hint">注册密码需要 12–72 个 UTF-8 字节。</p>}
+            {mode === 'register' && <><label className="field-label" htmlFor="registration-code">注册码</label><input id="registration-code" autoComplete="off" maxLength={256} required value={registrationCode} disabled={busy} onChange={(event) => setRegistrationCode(event.target.value)} /><p className="field-hint">使用管理员提供的一次性注册码创建账号。</p></>}
+            {proofAction.solving && <div className="proof-progress" role="status"><span className="loader" />安全校验进行中，页面仍可操作。<button type="button" className="quiet-link" onClick={proofAction.cancel}>取消校验</button></div>}
             {error && <p className="form-error" role="alert">{error}</p>}
             <button className="button-primary auth-submit" type="submit" disabled={busy}>
               {busy ? '请稍等…' : mode === 'login' ? '登录' : '注册并开始'} <ArrowRight size={16} />
@@ -623,7 +662,7 @@ function AuthScreen({ onSignedIn, initialError }: { onSignedIn: (token: string, 
           </form>
           <p className="auth-switch">
             {mode === 'login' ? '还没有账号？' : '已经有账号？'}
-            <button type="button" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError('') }}>
+            <button disabled={busy} type="button" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError('') }}>
               {mode === 'login' ? '注册' : '返回登录'}
             </button>
           </p>
@@ -708,6 +747,9 @@ function TripView({
   onConfirm,
   onPublish,
   onToast,
+  solving,
+  onCancelProof,
+  aiDisabled,
 }: {
   trip: Trip | null
   planning: PlanningState | null
@@ -718,6 +760,9 @@ function TripView({
   onConfirm: (ids: string[]) => void
   onPublish: () => void
   onToast: (message: string) => void
+  solving: boolean
+  onCancelProof: () => void
+  aiDisabled: boolean
 }) {
   const [tab, setTab] = useState<'discussion' | 'plan'>('discussion')
   const [message, setMessage] = useState('')
@@ -810,8 +855,10 @@ function TripView({
                   <div className="message-body"><div className="message-role">{item.role === 'assistant' ? 'PlayPair' : '你'}</div><p>{item.content}</p></div>
                 </article>
               ))}
-              {loading && <div className="thinking-row"><span className="typing-dots"><i /><i /><i /></span><span>正在整理这次出行…</span></div>}
+              {loading && !solving && <div className="thinking-row"><span className="typing-dots"><i /><i /><i /></span><span>正在整理这次出行…</span></div>}
             </div>
+            {aiDisabled && !planning.published && <p className="proof-progress" role="status">AI 讨论已暂停。你仍可查看计划和确认假设；恢复后可再次发送。</p>}
+            {solving && <div className="proof-progress" role="status"><span className="loader" />安全校验进行中，页面仍可操作。<button type="button" className="quiet-link" onClick={onCancelProof}>取消校验</button></div>}
             {planning.published && <div className="published-banner"><CheckCircle2 size={17} /><span>V1 已发布，当前计划已锁定为只读。</span><button onClick={() => setTab('plan')}>查看计划</button></div>}
             {!planning.published && (
               <form className="composer" onSubmit={(event) => { event.preventDefault(); void submitMessage() }}>
