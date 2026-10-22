@@ -1,122 +1,1011 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { Link, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import {
+  ArrowDownToLine,
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  CircleHelp,
+  Compass,
+  FileText,
+  LogOut,
+  MessageCircle,
+  Plus,
+  Send,
+  Sparkles,
+  TriangleAlert,
+  X,
+} from 'lucide-react'
+import type { PlanDraft, PlanningState, Trip, User } from './domain'
+import { ApiError, api, getAssumptionIds } from './lib/api'
+import { platform } from './platform/runtime'
+import { saveTextFile } from './platform/save-file'
 import './App.css'
 
+const SESSION_KEY = 'playpair.m1.session.v1'
+
+function formatDate(value?: string) {
+  if (!value) return '日期待讨论'
+  const date = new Date(`${value.slice(0, 10)}T12:00:00`)
+  if (Number.isNaN(date.getTime())) return value
+  return new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric' }).format(date)
+}
+
+function formatDateRange(start?: string, end?: string) {
+  if (!start) return '时间待讨论'
+  return `${formatDate(start)}${end && end !== start ? ` – ${formatDate(end)}` : ''}`
+}
+
+function formatMoney(value?: number, currency = 'CNY') {
+  if (typeof value !== 'number') return '待估算'
+  return new Intl.NumberFormat('zh-CN', {
+    style: 'currency',
+    currency,
+    maximumFractionDigits: 0,
+  }).format(value / 100)
+}
+
+function errorText(error: unknown) {
+  if (error instanceof ApiError) {
+    if (error.code === 'network_error' || error.code === 'request_timeout') {
+      return platform.isDesktop
+        ? '连不上后端。请确认服务已启动，并检查构建时配置的服务地址。'
+        : '连不上后端。请确认服务已启动，并检查 /api 反向代理配置。'
+    }
+    return error.message
+  }
+  return '操作未完成，请稍后再试。'
+}
+
 function App() {
-  const [count, setCount] = useState(0)
+  const navigate = useNavigate()
+  const location = useLocation()
+  const [initialToken] = useState(() => sessionStorage.getItem(SESSION_KEY))
+  const [authReady, setAuthReady] = useState(() => !initialToken)
+  const [token, setToken] = useState<string | null>(initialToken)
+  const [sessionRestoreError, setSessionRestoreError] = useState('')
+  const [user, setUser] = useState<User | null>(null)
+  const [trips, setTrips] = useState<Trip[]>([])
+  const [nextOffset, setNextOffset] = useState(0)
+  const [hasMoreTrips, setHasMoreTrips] = useState(false)
+  const [listBusy, setListBusy] = useState(false)
+  const [listError, setListError] = useState('')
+  const [creating, setCreating] = useState(false)
+  const createDialogRef = useRef<HTMLElement | null>(null)
+  const createDialogTriggerRef = useRef<HTMLElement | null>(null)
+  const createInFlightRef = useRef(false)
+  const [createIdea, setCreateIdea] = useState('')
+  const [createBusy, setCreateBusy] = useState(false)
+  const [createError, setCreateError] = useState('')
+  const [selectedTrip, setSelectedTrip] = useState<Trip | null>(null)
+  const [planning, setPlanning] = useState<PlanningState | null>(null)
+  const [planningTripId, setPlanningTripId] = useState<string | null>(null)
+  const [planningError, setPlanningError] = useState('')
+  const [planningErrorTripId, setPlanningErrorTripId] = useState<string | null>(null)
+  const [toast, setToast] = useState('')
+
+  const openCreateDialog = (trigger: HTMLElement) => {
+    createDialogTriggerRef.current = trigger
+    setCreateError('')
+    setCreating(true)
+  }
+
+  useEffect(() => {
+    if (!creating) return
+    const dialog = createDialogRef.current
+    if (!dialog) return
+
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    dialog.querySelector<HTMLElement>('textarea')?.focus()
+
+    const trapFocus = (event: globalThis.KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        if (!createInFlightRef.current) setCreating(false)
+        return
+      }
+      if (event.key !== 'Tab') return
+
+      const focusable = [...dialog.querySelectorAll<HTMLElement>(
+        'button:not(:disabled), textarea:not(:disabled), input:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])',
+      )]
+      if (!focusable.length) return
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+
+    dialog.addEventListener('keydown', trapFocus)
+    return () => {
+      dialog.removeEventListener('keydown', trapFocus)
+      document.body.style.overflow = previousOverflow
+      const trigger = createDialogTriggerRef.current
+      if (trigger?.isConnected) requestAnimationFrame(() => trigger.focus())
+    }
+  }, [creating])
+
+  const clearSession = useCallback(() => {
+    sessionStorage.removeItem(SESSION_KEY)
+    setToken(null)
+    setUser(null)
+    setTrips([])
+    setSelectedTrip(null)
+    setPlanning(null)
+    setSessionRestoreError('')
+    navigate('/login', { replace: true })
+  }, [navigate])
+
+  const expireIfUnauthorized = useCallback((error: unknown) => {
+    if (error instanceof ApiError && error.status === 401) {
+      clearSession()
+      return true
+    }
+    return false
+  }, [clearSession])
+
+  const loadTrips = useCallback(async (sessionToken: string, append = false) => {
+    const offset = append ? nextOffset : 0
+    setListBusy(true)
+    setListError('')
+    try {
+      const result = await api.listTrips(sessionToken, offset, 50)
+      setTrips((current) => append ? [...current, ...result.trips] : result.trips)
+      setNextOffset(offset + result.trips.length)
+      setHasMoreTrips(result.trips.length === 50)
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        clearSession()
+        return
+      }
+      setListError(errorText(error))
+    } finally {
+      setListBusy(false)
+    }
+  }, [clearSession, nextOffset])
+
+  useEffect(() => {
+    if (!initialToken) return
+    let active = true
+    void (async () => {
+      try {
+        const currentUser = await api.me(initialToken)
+        if (!active) return
+        setToken(initialToken)
+        setUser(currentUser)
+        try {
+          const result = await api.listTrips(initialToken, 0, 50)
+          if (!active) return
+          setTrips(result.trips)
+          setNextOffset(result.trips.length)
+          setHasMoreTrips(result.trips.length === 50)
+        } catch (error) {
+          if (error instanceof ApiError && error.status === 401) throw error
+          if (active) setListError(errorText(error))
+        }
+      } catch (error) {
+        if (active) {
+          if (error instanceof ApiError && error.status === 401) {
+            sessionStorage.removeItem(SESSION_KEY)
+            setToken(null)
+          } else {
+            setToken(initialToken)
+            setSessionRestoreError(errorText(error))
+          }
+        }
+      } finally {
+        if (active) setAuthReady(true)
+      }
+    })()
+
+    return () => { active = false }
+  }, [initialToken])
+
+  useEffect(() => {
+    if (!toast) return
+    const timer = setTimeout(() => setToast(''), 4200)
+    return () => clearTimeout(timer)
+  }, [toast])
+
+  const activeId = useMemo(() => {
+    const match = location.pathname.match(/^\/trips\/([^/]+)/)
+    return match ? decodeURIComponent(match[1]) : null
+  }, [location.pathname])
+  const planningContext = useMemo(() => ({ token, activeId }), [token, activeId])
+  const currentPlanningContextRef = useRef(planningContext)
+  const [busyPlanningContext, setBusyPlanningContext] = useState<typeof planningContext | null>(null)
+  const planningBusy = busyPlanningContext === planningContext
+
+  useLayoutEffect(() => {
+    currentPlanningContextRef.current = planningContext
+  }, [planningContext])
+
+  function isCurrentPlanningContext() {
+    return currentPlanningContextRef.current === planningContext
+  }
+
+  const routeTrip = selectedTrip?.id === activeId ? selectedTrip : null
+  const routePlanning = planningTripId === activeId ? planning : null
+  const routeError = planningErrorTripId === activeId ? planningError : ''
+  const routeLoading = Boolean(activeId) && planningTripId !== activeId && planningErrorTripId !== activeId
+
+  useEffect(() => {
+    if (!token || !activeId) return
+
+    let active = true
+    void Promise.all([api.getTrip(token, activeId), api.getPlanning(token, activeId)])
+      .then(([trip, state]) => {
+        if (!active) return
+        setSelectedTrip(trip)
+        setPlanning(state)
+        setPlanningTripId(trip.id)
+        setPlanningError('')
+        setPlanningErrorTripId(null)
+        setTrips((current) => current.map((item) => item.id === trip.id ? trip : item))
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          if (!expireIfUnauthorized(error)) {
+            setPlanningError(errorText(error))
+            setPlanningErrorTripId(activeId)
+          }
+        }
+      })
+
+    return () => { active = false }
+  }, [activeId, expireIfUnauthorized, token])
+
+  async function handleSignedIn(nextToken: string, nextUser: User) {
+    sessionStorage.setItem(SESSION_KEY, nextToken)
+    setToken(nextToken)
+    setUser(nextUser)
+    setSessionRestoreError('')
+    await loadTrips(nextToken)
+    navigate('/', { replace: true })
+  }
+
+  async function createTrip(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!token || !createIdea.trim() || createInFlightRef.current) return
+    createInFlightRef.current = true
+    setCreateBusy(true)
+    setCreateError('')
+    try {
+      const trip = await api.createTrip(token, { idea: createIdea.trim() })
+      setTrips((current) => [trip, ...current])
+      setCreateIdea('')
+      setCreating(false)
+      navigate(`/trips/${encodeURIComponent(trip.id)}`)
+    } catch (error) {
+      if (!expireIfUnauthorized(error)) setCreateError(errorText(error))
+    } finally {
+      createInFlightRef.current = false
+      setCreateBusy(false)
+    }
+  }
+
+  async function loadMoreTrips() {
+    if (token) await loadTrips(token, true)
+  }
+
+  async function logout() {
+    if (token) {
+      try { await api.logout(token) } catch { /* Clear the local session even when the service is unavailable. */ }
+    }
+    clearSession()
+  }
+
+  async function refreshPlanning() {
+    if (!token || !activeId) return
+    setBusyPlanningContext(planningContext)
+    setPlanningError('')
+    try {
+      const [trip, state] = await Promise.all([api.getTrip(token, activeId), api.getPlanning(token, activeId)])
+      if (!isCurrentPlanningContext()) return
+      setSelectedTrip(trip)
+      setTrips((current) => current.map((item) => item.id === trip.id ? trip : item))
+      setPlanning(state)
+      setPlanningTripId(trip.id)
+      setPlanningError('')
+      setPlanningErrorTripId(null)
+    } catch (error) {
+      if (!isCurrentPlanningContext()) return
+      if (!expireIfUnauthorized(error)) {
+        setPlanningError(errorText(error))
+        setPlanningErrorTripId(activeId)
+      }
+    } finally {
+      setBusyPlanningContext((current) => current === planningContext ? null : current)
+    }
+  }
+
+  async function sendMessage(message: string): Promise<boolean> {
+    if (!token || !selectedTrip || !planning || selectedTrip.id !== activeId || planningTripId !== activeId || planningBusy) return false
+    setBusyPlanningContext(planningContext)
+    setPlanningError('')
+    try {
+      const state = await api.discuss(token, selectedTrip.id, { revision: planning.revision, message })
+      if (!isCurrentPlanningContext()) return false
+      setPlanning(state)
+      setPlanningTripId(selectedTrip.id)
+      setSelectedTrip((current) => current?.id === selectedTrip.id ? { ...current, revision: state.revision, updated_at: new Date().toISOString() } : current)
+      setTrips((current) => current.map((trip) => trip.id === selectedTrip.id ? { ...trip, revision: state.revision } : trip))
+      return true
+    } catch (error) {
+      if (!isCurrentPlanningContext()) return false
+      if (expireIfUnauthorized(error)) {
+        return false
+      } else if (error instanceof ApiError && error.status === 503 && error.inputSaved) {
+        try {
+          const [trip, state] = await Promise.all([api.getTrip(token, selectedTrip.id), api.getPlanning(token, selectedTrip.id)])
+          if (!isCurrentPlanningContext()) return false
+          setSelectedTrip(trip)
+          setPlanning(state)
+          setPlanningTripId(trip.id)
+          setPlanningError('')
+          setPlanningErrorTripId(null)
+          setTrips((current) => current.map((item) => item.id === trip.id ? trip : item))
+          setToast('这条消息已经保存，AI 暂时没有返回。请看一下最新进度，再决定下一步。')
+        } catch {
+          if (!isCurrentPlanningContext()) return false
+          setPlanningError('这条消息已保存，但暂时无法刷新规划。重新载入页面可查看最新状态；不要再次发送同一句话。')
+          setPlanningErrorTripId(selectedTrip.id)
+        }
+        return true
+      } else if (error instanceof ApiError && error.status === 409) {
+        await refreshPlanning()
+        if (!isCurrentPlanningContext()) return false
+        setToast('计划已更新，已载入最新修订。请检查后继续。')
+        return false
+      } else {
+        setPlanningError(errorText(error))
+        setPlanningErrorTripId(selectedTrip.id)
+        return false
+      }
+    } finally {
+      setBusyPlanningContext((current) => current === planningContext ? null : current)
+    }
+  }
+
+  async function confirmAssumptions(ids: string[]) {
+    if (!token || !selectedTrip || !planning || selectedTrip.id !== activeId || planningTripId !== activeId || planningBusy) return
+    setBusyPlanningContext(planningContext)
+    setPlanningError('')
+    try {
+      const state = await api.confirmAssumptions(token, selectedTrip.id, { revision: planning.revision, assumption_ids: ids })
+      if (!isCurrentPlanningContext()) return
+      setPlanning(state)
+      setPlanningTripId(selectedTrip.id)
+      setSelectedTrip((trip) => trip?.id === selectedTrip.id ? { ...trip, revision: state.revision } : trip)
+      setTrips((current) => current.map((trip) => trip.id === selectedTrip.id ? { ...trip, revision: state.revision } : trip))
+    } catch (error) {
+      if (!isCurrentPlanningContext()) return
+      if (expireIfUnauthorized(error)) {
+        return
+      } else if (error instanceof ApiError && error.status === 409) {
+        await refreshPlanning()
+        if (!isCurrentPlanningContext()) return
+        setToast('规划版本已变化，已刷新确认状态。')
+      } else setPlanningError(errorText(error))
+      if (!(error instanceof ApiError && error.status === 409)) setPlanningErrorTripId(selectedTrip.id)
+    } finally {
+      setBusyPlanningContext((current) => current === planningContext ? null : current)
+    }
+  }
+
+  async function publishPlan() {
+    if (!token || !selectedTrip || !planning || selectedTrip.id !== activeId || planningTripId !== activeId || planningBusy) return
+    setBusyPlanningContext(planningContext)
+    setPlanningError('')
+    try {
+      await api.publish(token, selectedTrip.id, { revision: planning.revision })
+      if (!isCurrentPlanningContext()) return
+      await refreshPlanning()
+      if (!isCurrentPlanningContext()) return
+      setToast('V1 已发布。现在可以导出或查看计划。')
+    } catch (error) {
+      if (!isCurrentPlanningContext()) return
+      if (expireIfUnauthorized(error)) {
+        return
+      } else if (error instanceof ApiError && error.status === 409) {
+        await refreshPlanning()
+        if (!isCurrentPlanningContext()) return
+        setToast('计划状态有变化，已刷新。确认内容后再试一次。')
+      } else if (error instanceof ApiError && error.status === 422) {
+        await refreshPlanning()
+        if (!isCurrentPlanningContext()) return
+        setPlanningError('计划还未达到发布条件。请检查下方未解决事项和假设。')
+        setPlanningErrorTripId(selectedTrip.id)
+      } else {
+        setPlanningError(errorText(error))
+        setPlanningErrorTripId(selectedTrip.id)
+      }
+    } finally {
+      setBusyPlanningContext((current) => current === planningContext ? null : current)
+    }
+  }
+
+  if (!authReady) return <div className="boot-screen" aria-label="正在恢复登录状态"><span className="loader" /></div>
 
   return (
     <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
+      {!token || !user ? (
+        <AuthScreen initialError={sessionRestoreError} onSignedIn={handleSignedIn} />
+      ) : (
+        <div className="app-frame" inert={creating}>
+          <aside className="sidebar">
+            <Link to="/" className="brand" aria-label="PlayPair 首页">
+              <span className="brand-mark"><Compass size={19} strokeWidth={2.2} /></span>
+              <span>PlayPair</span>
+            </Link>
 
-      <div className="ticks"></div>
+            <button className="new-trip-button" onClick={(event) => openCreateDialog(event.currentTarget)}>
+              <Plus size={17} />
+              <span>新建出行</span>
+            </button>
 
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
+            <div className="sidebar-section-label">我的出行</div>
+            <nav className="trip-nav" aria-label="我的出行">
+              {trips.map((trip) => (
+                <Link
+                  key={trip.id}
+                  to={`/trips/${encodeURIComponent(trip.id)}`}
+                  className={`trip-nav-item ${activeId === trip.id ? 'active' : ''}`}
                 >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
+                  <span className="trip-nav-dot" />
+                  <span className="trip-nav-copy">
+                    <span>{trip.idea}</span>
+                    <small>{formatDate(trip.updated_at)}</small>
+                  </span>
+                </Link>
+              ))}
+            </nav>
+            {hasMoreTrips && (
+              <button className="quiet-link more-trips" disabled={listBusy} onClick={() => void loadMoreTrips()}>
+                {listBusy ? '载入中…' : '载入更早的出行'}
+              </button>
+            )}
+            {listError && <p className="sidebar-error" role="alert">{listError}</p>}
+            <div className="sidebar-spacer" />
 
-      <div className="ticks"></div>
-      <section id="spacer"></section>
+            <div className="account-row">
+              <span className="account-avatar">{user.email.slice(0, 1).toUpperCase()}</span>
+              <span className="account-email">{user.email}</span>
+              <button className="icon-button subtle" aria-label="退出登录" title="退出登录" onClick={() => void logout()}>
+                <LogOut size={16} />
+              </button>
+            </div>
+            <div className="platform-line">{platform.isDesktop ? '桌面版 · M1' : 'Web · M1'}</div>
+          </aside>
+
+          <main className="main-area">
+            <header className="topbar">
+              <div className="breadcrumb">
+                <span>出行规划</span>
+                {selectedTrip && <><span className="breadcrumb-slash">/</span><span className="breadcrumb-current">{selectedTrip.idea}</span></>}
+              </div>
+              <div className="service-state">M1 · 个人计划</div>
+            </header>
+
+            <Routes>
+              <Route path="/" element={(
+                <HomeView
+                  email={user.email}
+                  trips={trips}
+                  busy={listBusy}
+                  onCreate={(trigger) => openCreateDialog(trigger)}
+                  onOpen={(trip) => navigate(`/trips/${encodeURIComponent(trip.id)}`)}
+                  onRefresh={() => void loadTrips(token)}
+                />
+              )} />
+              <Route path="/trips/:tripId" element={(
+                <TripView
+                  key={activeId ?? 'trip'}
+                  trip={routeTrip}
+                  planning={routePlanning}
+                  loading={planningBusy || routeLoading}
+                  error={routeError}
+                  onRefresh={() => void refreshPlanning()}
+                  onSend={sendMessage}
+                  onConfirm={(ids) => void confirmAssumptions(ids)}
+                  onPublish={() => void publishPlan()}
+                  onToast={setToast}
+                />
+              )} />
+              <Route path="*" element={<HomeView email={user.email} trips={trips} busy={listBusy} onCreate={(trigger) => openCreateDialog(trigger)} onOpen={(trip) => navigate(`/trips/${encodeURIComponent(trip.id)}`)} onRefresh={() => void loadTrips(token)} />} />
+            </Routes>
+          </main>
+        </div>
+      )}
+
+      {creating && (
+        <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !createInFlightRef.current) setCreating(false) }}>
+          <section ref={createDialogRef} className="create-dialog" role="dialog" aria-modal="true" aria-busy={createBusy} aria-labelledby="create-title" aria-describedby="create-description">
+            <div className="dialog-heading">
+              <div>
+                <span className="eyebrow">开始一个计划</span>
+                <h2 id="create-title">先说说你想去哪</h2>
+              </div>
+              <button className="icon-button subtle" aria-label="关闭" disabled={createBusy} onClick={() => setCreating(false)}><X size={19} /></button>
+            </div>
+            <p id="create-description" className="dialog-copy">时间、地点和预算都可以之后再聊。</p>
+            <form onSubmit={(event) => void createTrip(event)}>
+              <label className="field-label" htmlFor="trip-idea">出行点子</label>
+              <textarea
+                id="trip-idea"
+                autoFocus
+                rows={4}
+                maxLength={4000}
+                value={createIdea}
+                disabled={createBusy}
+                onChange={(event) => setCreateIdea(event.target.value)}
+                placeholder="例如：想找个周末去杭州走走，两个人，预算还没定。"
+              />
+              <div className="field-meta"><span>先从一个想法开始</span><span>{createIdea.length}/4000</span></div>
+              {createError && <p className="form-error" role="alert">{createError}</p>}
+              <div className="dialog-actions">
+                <button type="button" className="button-secondary" disabled={createBusy} onClick={() => setCreating(false)}>取消</button>
+                <button type="submit" className="button-primary" disabled={!createIdea.trim() || createBusy}>
+                  {createBusy ? '创建中…' : '创建计划'} <ArrowRight size={16} />
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {toast && <div className="toast" role="status"><CheckCircle2 size={17} />{toast}</div>}
     </>
   )
+}
+
+function AuthScreen({ onSignedIn, initialError }: { onSignedIn: (token: string, user: User) => Promise<void>; initialError: string }) {
+  const [mode, setMode] = useState<'login' | 'register'>('login')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(initialError)
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError('')
+    if (mode === 'register') {
+      const bytes = new TextEncoder().encode(password).length
+      if (bytes < 12 || bytes > 72) {
+        setError('新密码长度需要为 12–72 个 UTF-8 字节。')
+        return
+      }
+    }
+    setBusy(true)
+    try {
+      if (mode === 'register') await api.register({ email: email.trim(), password })
+      const session = await api.login({ email: email.trim(), password })
+      await onSignedIn(session.token, session.user)
+    } catch (cause) {
+      setError(cause instanceof ApiError && cause.status === 401 ? '邮箱或密码不正确。' : errorText(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="auth-page">
+      <div className="auth-visual">
+        <img src="/assets/friends-outdoors.jpg" alt="朋友们在户外草地上野餐交流" />
+        <div className="auth-photo-shade" />
+        <div className="auth-brand"><span className="brand-mark"><Compass size={19} /></span><span>PlayPair</span></div>
+        <div className="auth-image-caption"><span>先有一个念头</span><span className="caption-divider" /><span>再一起走成计划</span></div>
+      </div>
+      <div className="auth-panel">
+        <div className="auth-form-wrap">
+          <div className="auth-mobile-brand"><span className="brand-mark"><Compass size={19} /></span><span>PlayPair</span></div>
+          <span className="eyebrow">AI 出行规划</span>
+          <h1>{mode === 'login' ? '继续你的计划' : '创建一个账号'}</h1>
+          <p className="auth-copy">把不完整的点子，一步步聊成可以出发的计划。</p>
+          <form className="auth-form" onSubmit={(event) => void submit(event)}>
+            <label className="field-label" htmlFor="email">邮箱</label>
+            <input id="email" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} />
+            <label className="field-label" htmlFor="password">密码</label>
+            <input id="password" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required value={password} onChange={(event) => setPassword(event.target.value)} />
+            {mode === 'register' && <p className="field-hint">注册密码需要 12–72 个 UTF-8 字节。</p>}
+            {error && <p className="form-error" role="alert">{error}</p>}
+            <button className="button-primary auth-submit" type="submit" disabled={busy}>
+              {busy ? '请稍等…' : mode === 'login' ? '登录' : '注册并开始'} <ArrowRight size={16} />
+            </button>
+          </form>
+          <p className="auth-switch">
+            {mode === 'login' ? '还没有账号？' : '已经有账号？'}
+            <button type="button" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError('') }}>
+              {mode === 'login' ? '注册' : '返回登录'}
+            </button>
+          </p>
+          <p className="session-note">登录令牌只保存在当前浏览器会话中，不保存密码。</p>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function HomeView({
+  email,
+  trips,
+  busy,
+  onCreate,
+  onOpen,
+  onRefresh,
+}: {
+  email: string
+  trips: Trip[]
+  busy: boolean
+  onCreate: (trigger: HTMLElement) => void
+  onOpen: (trip: Trip) => void
+  onRefresh: () => void
+}) {
+  return (
+    <section className="home-view">
+      <div className="home-intro">
+        <div>
+          <span className="eyebrow">你的出行空间</span>
+          <h1>想法从这里开始</h1>
+          <p>{email} 的个人计划，只对你可见。</p>
+        </div>
+        <button className="button-primary" onClick={(event) => onCreate(event.currentTarget)}><Plus size={17} />新建出行</button>
+      </div>
+
+      {trips.length === 0 ? (
+        <div className="empty-overview">
+          <div className="empty-copy">
+            <span className="empty-icon"><Sparkles size={20} /></span>
+            <span className="eyebrow">从一句话开始</span>
+            <h2>周末想去哪？</h2>
+            <p>把目的地、时间或一点模糊的念头写下来。后面可以慢慢补齐。</p>
+            <button className="text-action" onClick={(event) => onCreate(event.currentTarget)}>写下第一个点子 <ArrowRight size={16} /></button>
+          </div>
+          <div className="empty-image">
+            <img src="/assets/friends-outdoors.jpg" alt="朋友们在户外分享周末时光" />
+            <span>氛围示意 · 非具体目的地</span>
+          </div>
+        </div>
+      ) : (
+        <div className="trip-overview-section">
+          <div className="section-heading">
+            <div><h2>最近的计划</h2><span>{trips.length} 条出行</span></div>
+            <button className="quiet-link" onClick={onRefresh} disabled={busy}>{busy ? '刷新中…' : '刷新列表'}</button>
+          </div>
+          <div className="trip-list">
+            {trips.map((trip, index) => (
+              <button className="trip-row" key={trip.id} onClick={() => onOpen(trip)}>
+                <span className={`trip-row-icon tint-${index % 4}`}><Compass size={18} /></span>
+                <span className="trip-row-main"><strong>{trip.idea}</strong><small>修订 {trip.revision} · 更新于 {formatDate(trip.updated_at)}</small></span>
+                <span className="trip-row-state">继续规划</span>
+                <ArrowRight className="trip-row-arrow" size={17} />
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="milestone-note"><span className="milestone-mark"><CircleHelp size={16} /></span><span>目前支持个人点子、AI 讨论、假设确认和 V1 发布。邀请好友与共同编辑尚未开放。</span></div>
+    </section>
+  )
+}
+
+function TripView({
+  trip,
+  planning,
+  loading,
+  error,
+  onRefresh,
+  onSend,
+  onConfirm,
+  onPublish,
+  onToast,
+}: {
+  trip: Trip | null
+  planning: PlanningState | null
+  loading: boolean
+  error: string
+  onRefresh: () => void
+  onSend: (message: string) => Promise<boolean>
+  onConfirm: (ids: string[]) => void
+  onPublish: () => void
+  onToast: (message: string) => void
+}) {
+  const [tab, setTab] = useState<'discussion' | 'plan'>('discussion')
+  const [message, setMessage] = useState('')
+  const sendingRef = useRef(false)
+
+  const draft = planning?.published?.plan ?? planning?.draft ?? null
+  const assumptionIds = getAssumptionIds(planning?.draft ?? null)
+  const confirmed = new Set(planning?.confirmed_assumptions ?? [])
+  const allAssumptionsConfirmed = assumptionIds.every((id) => confirmed.has(id))
+  const problems = planning?.draft ? planning.problems : []
+  const canPublish = Boolean(planning?.draft && problems.length === 0 && allAssumptionsConfirmed && !planning.published && !loading)
+
+  async function submitMessage() {
+    const submitted = message
+    const text = submitted.trim()
+    if (!text || loading || sendingRef.current) return
+    sendingRef.current = true
+    try {
+      if (await onSend(text)) setMessage((current) => current === submitted ? '' : current)
+    } finally {
+      sendingRef.current = false
+    }
+  }
+
+  function handleWorkspaceTabKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    const order = ['discussion', 'plan'] as const
+    const currentIndex = event.currentTarget.id === 'plan-tab' ? 1 : 0
+    const nextIndex = event.key === 'ArrowRight'
+      ? (currentIndex + 1) % order.length
+      : event.key === 'ArrowLeft'
+        ? (currentIndex - 1 + order.length) % order.length
+        : event.key === 'Home'
+          ? 0
+          : event.key === 'End'
+            ? order.length - 1
+            : -1
+    if (nextIndex < 0) return
+    event.preventDefault()
+    const nextTab = order[nextIndex]
+    setTab(nextTab)
+    document.getElementById(`${nextTab}-tab`)?.focus()
+  }
+
+  async function exportPlan() {
+    if (!planning?.published) return
+    const content = renderPlanMarkdown(planning.published.plan)
+    const safeTitle = (planning.published.plan.title || 'PlayPair-出行计划').replace(/[\\/:*?"<>|]/g, '-').slice(0, 60)
+    try {
+      const saved = await saveTextFile(`${safeTitle}.md`, content)
+      if (saved) onToast('计划已导出。')
+    } catch (error) {
+      onToast(error instanceof Error ? error.message : '文件没有保存成功，请重试。')
+    }
+  }
+
+  if (loading && !planning) return <div className="route-loading"><span className="loader" /><span>正在载入这次出行…</span></div>
+  if (error && !planning) return <div className="route-error"><TriangleAlert size={20} /><p>{error}</p><button className="button-secondary" onClick={onRefresh}>重新载入</button></div>
+  if (!trip || !planning) return <div className="route-loading">正在载入…</div>
+
+  return (
+    <section className="trip-view">
+      <div className="trip-title-block">
+        <div className="trip-title-copy">
+          <Link className="back-link" to="/"><ArrowLeft size={15} />全部出行</Link>
+          <h1>{planning.published?.plan.title || trip.idea}</h1>
+          <div className="trip-subline"><span>修订 {planning.revision}</span><span className="dot-separator">·</span><span>{planning.published ? 'V1 已发布，只读' : '点子规划中'}</span></div>
+        </div>
+      </div>
+
+      {error && <div className="inline-error" role="alert"><TriangleAlert size={17} /><span>{error}</span><button className="inline-retry" onClick={onRefresh}>刷新状态</button></div>}
+
+      <div className="workspace-toolbar">
+        <div className="workspace-tabs" role="tablist" aria-label="出行工作区">
+          <button id="discussion-tab" type="button" role="tab" aria-controls="discussion-panel" aria-selected={tab === 'discussion'} tabIndex={tab === 'discussion' ? 0 : -1} className={tab === 'discussion' ? 'selected' : ''} onClick={() => setTab('discussion')} onKeyDown={handleWorkspaceTabKeyDown}><MessageCircle size={16} />讨论</button>
+          <button id="plan-tab" type="button" role="tab" aria-controls="plan-panel" aria-selected={tab === 'plan'} tabIndex={tab === 'plan' ? 0 : -1} className={tab === 'plan' ? 'selected' : ''} onClick={() => setTab('plan')} onKeyDown={handleWorkspaceTabKeyDown}><FileText size={16} />计划 <span className={`tab-count ${problems.length ? 'warning' : ''}`}>{planning.published ? 'V1' : problems.length || '草稿'}</span></button>
+        </div>
+        {planning.published && <button className="export-button" onClick={() => void exportPlan()}><ArrowDownToLine size={16} />导出</button>}
+      </div>
+
+      <div className="workspace-panel" id="discussion-panel" role="tabpanel" aria-labelledby="discussion-tab" tabIndex={0} hidden={tab !== 'discussion'}>
+        <div className="discussion-layout">
+          <div className="discussion-column">
+            <div className="idea-origin"><span className="idea-label">最初的点子</span><p>{trip.idea}</p><small>创建于 {formatDate(trip.created_at)}</small></div>
+            <div className="conversation" aria-live="polite">
+              {planning.messages.length === 0 ? (
+                <div className="conversation-start"><span className="assistant-avatar"><Sparkles size={17} /></span><div><strong>计划从点子开始</strong><p>告诉我时间、同行的人、预算或担心的事。还没确定的部分，也可以先留空。</p></div></div>
+              ) : planning.messages.map((item, index) => (
+                <article className={`message ${item.role}`} key={`${planning.revision}-${index}`}>
+                  {item.role === 'assistant' && <span className="assistant-avatar"><Sparkles size={15} /></span>}
+                  <div className="message-body"><div className="message-role">{item.role === 'assistant' ? 'PlayPair' : '你'}</div><p>{item.content}</p></div>
+                </article>
+              ))}
+              {loading && <div className="thinking-row"><span className="typing-dots"><i /><i /><i /></span><span>正在整理这次出行…</span></div>}
+            </div>
+            {planning.published && <div className="published-banner"><CheckCircle2 size={17} /><span>V1 已发布，当前计划已锁定为只读。</span><button onClick={() => setTab('plan')}>查看计划</button></div>}
+            {!planning.published && (
+              <form className="composer" onSubmit={(event) => { event.preventDefault(); void submitMessage() }}>
+                <label className="sr-only" htmlFor="message">继续讨论这次出行</label>
+                <textarea id="message" rows={3} maxLength={4000} value={message} onChange={(event) => setMessage(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); void submitMessage() } }} placeholder="继续补充想法…" />
+                <div className="composer-foot"><span>Enter 发送 · Shift + Enter 换行</span><button type="submit" className="send-button" aria-label="发送消息" disabled={!message.trim() || loading}><Send size={17} /></button></div>
+              </form>
+            )}
+          </div>
+          <aside className="plan-glance">
+            <div className="glance-heading"><div><span className="eyebrow">当前进度</span><h2>{planning.published ? '计划已发布' : planning.draft ? '草稿正在成形' : '刚刚开始'}</h2></div><span className={`status-indicator ${planning.published ? 'done' : planning.draft ? 'working' : ''}`} /></div>
+            <div className="progress-track"><span style={{ width: planning.published ? '100%' : planning.draft ? '64%' : '18%' }} /></div>
+            <div className="glance-meta">
+              {draft?.destinations?.length ? <MetaRow label="目的地" value={draft.destinations.join('、')} /> : <MetaRow label="目的地" value="待讨论" />}
+              <MetaRow label="日期" value={formatDateRange(draft?.start_date, draft?.end_date)} />
+              {draft?.budget ? <MetaRow label="预算" value={formatMoney(draft.budget.total_minor, draft.budget.currency)} /> : <MetaRow label="预算" value="待估算" />}
+            </div>
+            {problems.length > 0 && <button className="attention-link" onClick={() => setTab('plan')}><TriangleAlert size={15} />还有 {problems.length} 项待处理 <ArrowRight size={14} /></button>}
+            {planning.draft && !planning.published && <button className="glance-action" onClick={() => setTab('plan')}>检查计划与假设 <ArrowRight size={15} /></button>}
+            {planning.published && <button className="glance-action" onClick={() => setTab('plan')}>查看已发布的 V1 <ArrowRight size={15} /></button>}
+          </aside>
+        </div>
+      </div>
+      <div className="workspace-panel" id="plan-panel" role="tabpanel" aria-labelledby="plan-tab" tabIndex={0} hidden={tab !== 'plan'}>
+        <div className="plan-page">
+          <div className="plan-page-head"><div><span className="eyebrow">{planning.published ? `V${planning.published.number} · 已发布` : '当前草稿'}</span><h2>{draft?.title || '行程计划'}</h2><p>{draft ? [draft.destinations.join('、') || '目的地待讨论', formatDateRange(draft.start_date, draft.end_date), draft.timezone].filter(Boolean).join(' · ') : '先在讨论里聊出大致方向。'}{planning.published ? ` · 发布于 ${formatDate(planning.published.published_at)}` : ''}</p></div>{planning.published && <span className="readonly-tag"><CheckCircle2 size={15} />只读计划</span>}</div>
+          {!draft ? <div className="plan-empty"><FileText size={22} /><p>AI 还没有形成计划草稿。</p><button className="text-action" onClick={() => setTab('discussion')}>回到讨论 <ArrowRight size={15} /></button></div> : (
+            <PlanDetail
+              draft={draft}
+              problems={planning.published ? [] : problems}
+              confirmed={confirmed}
+              readOnly={Boolean(planning.published)}
+              busy={loading}
+              canPublish={canPublish}
+              onConfirm={onConfirm}
+              onPublish={onPublish}
+            />
+          )}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function MetaRow({ label, value }: { label: string; value: string }) {
+  return <div className="meta-row"><span>{label}</span><strong>{value}</strong></div>
+}
+
+function PlanDetail({
+  draft,
+  problems,
+  confirmed,
+  readOnly,
+  busy,
+  canPublish,
+  onConfirm,
+  onPublish,
+}: {
+  draft: PlanDraft
+  problems: string[]
+  confirmed: Set<string>
+  readOnly: boolean
+  busy: boolean
+  canPublish: boolean
+  onConfirm: (ids: string[]) => void
+  onPublish: () => void
+}) {
+  const assumptionIds = draft.assumptions?.map((item) => item.id) ?? []
+  const additionalUnresolved = draft.unresolved.filter((item) => !problems.includes(item))
+  const pendingFacts = (draft.facts ?? []).filter((fact) => fact.pending)
+  const verifiedFacts = (draft.facts ?? []).filter((fact) => !fact.pending)
+  const moreDetailsCount = Number(Boolean(draft.constraints)) + draft.requirements.length + verifiedFacts.length + (draft.sources?.length ?? 0)
+
+  function toggleAssumption(id: string) {
+    const next = new Set(confirmed)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    onConfirm([...next])
+  }
+
+  return (
+    <div className="plan-detail">
+      {problems.length > 0 && (
+        <section className="plan-section problems-section">
+          <div className="plan-section-title"><span className="section-symbol danger"><TriangleAlert size={16} /></span><div><h3>还需要补充</h3><p>这些事项处理后才能发布 V1。</p></div></div>
+          <ul className="problem-list">{problems.map((problem, index) => <li key={`${index}-${problem}`}>{problem}</li>)}</ul>
+        </section>
+      )}
+      <section className="plan-section">
+        <div className="plan-section-title"><span className="section-symbol blue"><Compass size={16} /></span><div><h3>行程安排</h3><p>{draft.timezone || '时区待确定'}{typeof draft.participants === 'number' ? ` · ${draft.participants} 人` : ''}</p></div></div>
+        {(draft.activities?.length ?? 0) > 0 ? (
+          <div className="activity-list">
+            {draft.activities?.map((activity, index) => (
+              <article className="activity-row" key={`${activity.start}-${index}`}>
+                <div className="activity-time"><strong>{formatClock(activity.start, draft.timezone)}–{formatClock(activity.end, draft.timezone)}</strong><span>{formatActivityDateRange(activity.start, activity.end, draft.timezone)}</span></div>
+                <span className="activity-stem" />
+                <div className="activity-info"><h4>{activity.location}</h4><p>{activity.description}</p><small>{activity.transport}</small></div>
+              </article>
+            ))}
+          </div>
+        ) : <p className="muted-copy">每日安排还没有补齐。</p>}
+        {draft.lodging_needed === true && <div className="stay-summary"><strong>住宿安排</strong>{draft.lodging.length ? draft.lodging.map((stay) => <span key={`${stay.place}-${stay.check_in}`}>{stay.place} · {formatDate(stay.check_in)} – {formatDate(stay.check_out)}</span>) : <span>地点待确定</span>}</div>}
+      </section>
+
+      <div className="plan-two-col">
+        <section className="plan-section">
+          <div className="plan-section-title"><span className="section-symbol green"><FileText size={16} /></span><div><h3>预算</h3><p>{draft.budget?.currency || '币种待确认'}</p></div></div>
+          <strong className="budget-total">{formatMoney(draft.budget?.total_minor, draft.budget?.currency)}</strong>
+          {draft.budget?.items?.map((item, index) => <div className="budget-item" key={`${item.label}-${index}`}><span>{item.label}</span><span>{formatMoney(item.amount_minor, draft.budget?.currency)}</span></div>)}
+        </section>
+        <section className="plan-section">
+          <div className="plan-section-title"><span className="section-symbol lavender"><CircleHelp size={16} /></span><div><h3>尚未确定</h3><p>出发前需要确认的信息</p></div></div>
+          {additionalUnresolved.length > 0 ? <ul className="plain-list">{additionalUnresolved.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}</ul> : <p className="muted-copy">目前没有额外未解决事项。</p>}
+        </section>
+      </div>
+
+      {(draft.assumptions?.length ?? 0) > 0 && (
+        <section className="plan-section assumptions-section">
+          <div className="plan-section-title"><span className="section-symbol amber"><CircleHelp size={16} /></span><div><h3>需要你确认的假设</h3><p>{readOnly ? '已随 V1 发布' : '确认后才能发布计划'}</p></div></div>
+          <div className="assumptions-list">{draft.assumptions?.map((item) => (
+            <label className={`assumption-row ${confirmed.has(item.id) || readOnly ? 'checked' : ''}`} key={item.id}>
+              <input type="checkbox" checked={readOnly || confirmed.has(item.id)} disabled={readOnly || busy} onChange={() => toggleAssumption(item.id)} />
+              <span className="custom-check"><Check size={13} /></span><span>{item.text}</span>
+            </label>
+          ))}</div>
+        </section>
+      )}
+
+      {pendingFacts.length > 0 && <section className="plan-section pending-facts-section"><div className="plan-section-title"><span className="section-symbol amber"><TriangleAlert size={16} /></span><div><h3>需要核实</h3><p>出发前复核价格、营业时间等信息</p></div></div><div className="fact-list">{pendingFacts.map((fact, index) => <div className="fact-row" key={`${index}-${fact.claim}`}><span><TriangleAlert size={15} /></span><div><strong>{fact.claim}</strong>{fact.note && <p>{fact.note}</p>}{fact.source_urls?.map((url) => <a href={url} target="_blank" rel="noreferrer" key={url}>{url}</a>)}</div><small>待核实</small></div>)}</div></section>}
+
+      {moreDetailsCount > 0 && (
+        <details className="more-plan-details">
+          <summary>更多计划详情 <span>{moreDetailsCount}</span></summary>
+          <div className="more-plan-content">
+            {draft.constraints && <section className="plan-section"><div className="plan-section-title"><span className="section-symbol blue"><Check size={16} /></span><div><h3>硬性边界</h3><p>不可被偏好或推荐结果覆盖的条件</p></div></div><div className="constraint-list"><MetaRow label="最早日期" value={draft.constraints.earliest_date || '未设置'} /><MetaRow label="最晚日期" value={draft.constraints.latest_date || '未设置'} /><MetaRow label="预算上限" value={draft.constraints.max_budget_minor === null ? '未设置' : formatMoney(draft.constraints.max_budget_minor, draft.budget.currency)} /><MetaRow label="必须包含" value={draft.constraints.required_destinations.join('、') || '未设置'} /></div></section>}
+
+            {draft.requirements.length > 0 && <section className="plan-section"><div className="plan-section-title"><span className="section-symbol green"><Check size={16} /></span><div><h3>已记录的需要</h3><p>本次讨论中的要求</p></div></div><ul className="plain-list">{draft.requirements.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}</ul></section>}
+
+            {verifiedFacts.length > 0 && <section className="plan-section"><div className="plan-section-title"><span className="section-symbol blue"><Sparkles size={16} /></span><div><h3>信息依据</h3><p>搜索结果可能随时间变化</p></div></div><div className="fact-list">{verifiedFacts.map((fact, index) => <div className="fact-row" key={`${index}-${fact.claim}`}><span><CheckCircle2 size={15} /></span><div><strong>{fact.claim}</strong>{fact.note && <p>{fact.note}</p>}{fact.source_urls?.map((url) => <a href={url} target="_blank" rel="noreferrer" key={url}>{url}</a>)}</div><small>有来源</small></div>)}</div></section>}
+
+            {(draft.sources?.length ?? 0) > 0 && <section className="plan-section"><div className="plan-section-title"><span className="section-symbol blue"><FileText size={16} /></span><div><h3>参考来源</h3><p>{draft.sources.length} 条资料</p></div></div><div>{draft.sources.map((source, index) => <article className="source-row" key={`${index}-${source.url}`}><a href={source.url} target="_blank" rel="noreferrer">{source.title || source.url}</a><p>{source.excerpt}</p><small>检索于 {source.retrieved_at}</small></article>)}</div></section>}
+          </div>
+        </details>
+      )}
+
+      <div className="publish-row">
+        <div className="publish-copy">{readOnly ? <><CheckCircle2 size={16} /><span>这是已发布的只读 V1。</span></> : problems.length ? <><TriangleAlert size={16} /><span>完成上方事项后可发布。</span></> : !allConfirmed(assumptionIds, confirmed) ? <><CircleHelp size={16} /><span>确认全部假设后可发布。</span></> : <><CheckCircle2 size={16} /><span>计划可以发布为 V1。</span></>}</div>
+        {!readOnly && <button className="button-primary" disabled={!canPublish || busy} onClick={onPublish}>{busy ? '保存中…' : '发布 V1'} <ArrowRight size={16} /></button>}
+      </div>
+    </div>
+  )
+}
+
+function allConfirmed(ids: string[], confirmed: Set<string>) {
+  return ids.every((id) => confirmed.has(id))
+}
+
+function formatClock(value: string, timeZone?: string) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value.slice(11, 16) || '时间待确认'
+  try {
+    return new Intl.DateTimeFormat('zh-CN', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date)
+  } catch {
+    return new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date)
+  }
+}
+
+function formatDateInTimezone(value: string, timeZone?: string) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return formatDate(value)
+  try {
+    return new Intl.DateTimeFormat('zh-CN', { timeZone, month: 'long', day: 'numeric' }).format(date)
+  } catch {
+    return formatDate(value)
+  }
+}
+
+function formatActivityDateRange(start: string, end: string, timeZone?: string) {
+  const startDate = formatDateInTimezone(start, timeZone)
+  const endDate = formatDateInTimezone(end, timeZone)
+  return startDate === endDate ? startDate : `${startDate} – ${endDate}`
+}
+
+function renderPlanMarkdown(plan: PlanDraft) {
+  const lines = [`# ${plan.title || '出行计划'}`, '', `- 日期：${plan.start_date || '待定'}${plan.end_date && plan.end_date !== plan.start_date ? ` 至 ${plan.end_date}` : ''}`, `- 时区：${plan.timezone || '待确认'}`, `- 目的地：${plan.destinations?.join('、') || '待定'}`, `- 人数：${plan.participants ?? '待定'}`, `- 预算：${formatMoney(plan.budget?.total_minor, plan.budget?.currency)}`, '']
+  if (plan.activities?.length) {
+    lines.push('## 行程安排', '')
+    plan.activities.forEach((activity) => lines.push(`- ${formatDateInTimezone(activity.start, plan.timezone)} ${formatClock(activity.start, plan.timezone)}–${formatDateInTimezone(activity.end, plan.timezone)} ${formatClock(activity.end, plan.timezone)} ${activity.location}：${activity.description}（${activity.transport}）`))
+    lines.push('')
+  }
+  if (plan.requirements?.length) lines.push('## 已记录的需要', '', ...plan.requirements.map((item) => `- ${item}`), '')
+  if (plan.unresolved?.length) lines.push('## 尚未确定', '', ...plan.unresolved.map((item) => `- ${item}`), '')
+  if (plan.facts?.length) lines.push('## 依据与待核实信息', '', ...plan.facts.map((fact) => `- ${fact.claim}${fact.pending ? `（待核实：${fact.note || '出发前复核'}）` : ''}`), '')
+  return lines.join('\n')
 }
 
 export default App

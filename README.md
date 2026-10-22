@@ -2,70 +2,83 @@
 
 ## 项目概览
 
-PlayPair 是面向多人休闲出行的 AI 规划助手。本仓库负责 Web 原生前端，使用 pnpm 管理依赖、React 构建界面，并以 pen.ai 完成 UI 设计；原生桌面端计划后续通过 Tauri 提供。后端由独立仓库维护，不在本仓库实现；前端通过后端契约使用第三方 API 能力，不直接与第三方 API 通信。
+本仓库是独立的 PlayPair Web/桌面前端：pnpm 管理依赖，React + TypeScript 生成页面，Vite 构建唯一的 `dist/`；Tauri 消费同一产物提供桌面壳。Web 使用 BrowserRouter，Tauri 使用 HashRouter。桌面 HTTP、文件保存等能力收敛在 `src/platform/`。
 
-当前代码保留 Vite、React 与 TypeScript 的初始脚手架，业务界面尚未开始实现。产品目标、里程碑与验收要求以 [ROADMAP.md](ROADMAP.md) 为准，架构与工程边界以 [AGENTS.md](AGENTS.md) 为准。
+M1 界面消费后端账号、个人出行点子、AI 讨论、草稿/假设确认和 V1 发布接口。OpenAPI 固定快照位于 `contracts/play-pair-api.yaml`，DTO 由 `src/api/openapi.d.ts` 生成；密钥、数据库、AI provider 和出行规则仍归后端仓库。
 
-前端由独立的后端仓库 `play-pair-rev` 提供 API、PostgreSQL 与迁移，并通过 DeepSeek/Tavily
-访问第三方能力；本仓库不保存供应商密钥，也不直接调用第三方 API。
+当前 Pen 设计文件位于 `design/PlayPair-M1-Workspace.pen`，包含登录、讨论工作区、计划检查三屏。登录页由本地 React 页面导入为可编辑图层，讨论与计划页依据已有 M1 实现重建。Pen → React 的代码生成闭环尚未验证；本轮易读性与交互修复已落在 React 中，因 Pen 应用连接不可用，设计文件仍待同步，详见 CHANGELOG。
 
 ## 快速开始
 
-需要 Node.js 与 pnpm。安装锁定依赖并启动开发服务器：
+需要 Node.js 24 与 pnpm：
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-仅编辑界面时可单独运行前端；Vite 会输出 `http://127.0.0.1:5173`。构建配置、运行限制与版本变化见 [CHANGELOG.md](CHANGELOG.md)。
+Vite 默认通过 `/api/*` 同源代理至 `http://127.0.0.1:8080`，移除 `/api` 后转发给 Go API。只预览界面时服务端可以暂未启动，但真实业务请求需要有效后端会话。
 
-### 本地验证完整网站
+完整联合开发还需要在 Linux/WSL 内安装 Node.js 24、pnpm、GNU Make、Go 1.27+、Docker Compose v2，以及后端配置的 DeepSeek/Tavily 密钥。PostgreSQL 由后端的 `make db-up` 通过 Docker 启动，无需单独安装数据库服务器。
 
-前端不能独立验收真实业务网站。先在**后端仓库**准备 `.env` 并填入有效的
-`DEEPSEEK_API_KEY`、`TAVILY_API_KEY`，然后从后端仓库执行：
+完整本地联调使用后端仓库的 `make dev`。前端目录名需为 `play-pair-rev-frontend`，与后端仓库并列：
+
+```text
+StuTrade/
+  play-pair-rev/
+  play-pair-rev-frontend/
+```
+
+在 WSL/Linux 终端按后端 README 准备环境并完成数据库迁移，再启动联合服务。以下先假设当前目录是前端仓库根目录；前端依赖须由 pnpm 预先安装：
 
 ```sh
-git clone git@github.com:Jason-skd/play-pair-rev.git ../play-pair-rev
+pnpm install --frozen-lockfile
 cd ../play-pair-rev
+cp .env.example .env
+# 在 .env 中填好 DATABASE_URL 或 TEST_DATABASE_URL、DEEPSEEK_API_KEY、TAVILY_API_KEY
+set -a; . ./.env; set +a
+make db-up
+export DATABASE_URL="${DATABASE_URL:-$TEST_DATABASE_URL}"
+make migrate
 make dev
 ```
 
-`make dev` 默认使用同级的 `play-pair-rev-frontend`，读取后端 `.env` 后只启动 Go 后端和
-本仓库的 Vite。它不安装依赖、不启动 PostgreSQL、不执行迁移或健康检查；数据库、迁移和
-前端依赖需要提前准备。访问 `http://127.0.0.1:5173`；Vite 将
-`/health`、`/ready`、`/users`、`/sessions`、`/trips` 代理至 `http://127.0.0.1:8080`。
-后端地址可用 `BACKEND_URL` 覆盖。任一服务退出时，另一服务会被终止并回收。
-
-业务请求应使用相对路径，不要硬编码后端主机或端口。前后端同源后不需要 CORS。
-
-### API 契约
-
-后端仓库的 `api/openapi.yaml` 是机器可读的权威契约，覆盖健康探针、账号、会话、点子与
-规划操作及其 DTO。本仓库在 `contracts/play-pair-api.yaml` 保存固定后端 commit 的只读快照，
-并在 `contracts/backend-commit.txt` 记录来源版本。`pnpm api:generate` 只生成 TypeScript
-类型；`pnpm api:check` 校验快照摘要、生成同步并执行 TypeScript 编译。不要手工编辑快照或
-生成类型，也不要在组件中手写与契约平行的 DTO。
-
-后端 OpenAPI 不包含 OpenAI 或其他模型供应商凭据，也不暴露供应商 API。DeepSeek、Tavily、
-OpenAI 等密钥只存在于后端进程环境；前端不会获得这些密钥。
+`make dev` 会同时启动本地 Go API 与 Vite；它本身不会安装前端依赖、启动数据库或执行迁移。标准同级克隆目录是 `../play-pair-rev-frontend`，可直接运行 `make dev`。当前 Codex 工作区目录名带 `-work` 后缀，从后端目录运行时需改用 `FRONTEND_DIR="$(pwd)/../play-pair-rev-frontend-work" make dev`。脚本读取后端 `.env`，并将 `DATABASE_URL`（若未设置则用 `TEST_DATABASE_URL`）交给 Go API；`BACKEND_URL` 供 Vite 同源代理使用。访问 `http://127.0.0.1:5173`。
 
 ## 开发验证
 
 ```sh
 pnpm api:check
 pnpm lint
+pnpm test
 pnpm build
 ```
 
-`pnpm api:check` 验证固定契约与生成类型；`pnpm lint` 检查源码，`pnpm build` 执行完整
-TypeScript 与 Vite 构建。当前尚未完成业务 API 集成，因此不宣称存在可验收的完整业务前端。
+`api:check` 校验后端 commit/SHA256 固定的 OpenAPI 快照、生成类型同步与 TypeScript 编译。契约更新先从获批的后端 commit 同步 `contracts/`，再运行 `pnpm api:generate`；不能手工编辑快照或生成文件。
+
+浏览器交互回归使用 Playwright；首次使用需安装 Chromium：
+
+```sh
+pnpm exec playwright install chromium
+pnpm test:ui
+```
+
+测试在独立的 `127.0.0.1:5191` 启动 Vite，拦截全部业务接口并使用模拟数据，不需要后端、数据库或真实账号。覆盖中文输入、异步响应与出行切换、弹窗焦点、标签键盘操作、详情折叠和窄屏溢出。截图、失败 trace 和 HTML 报告位于 `output/playwright/`；这些结果不替代真实后端联调。
+
+桌面开发需要 Rust 工具链：
+
+```sh
+pnpm tauri:dev
+pnpm tauri:build
+```
+
+Tauri 的 `frontendDist` 指向 `../dist`，构建前执行 `pnpm build`。桌面环境通过 `@tauri-apps/plugin-http` 访问后端，绕过 WebView 的 CORS 预检；默认本地地址是 `http://127.0.0.1:8080`。生产 HTTPS 地址用 `VITE_TAURI_API_BASE_URL` 配置，并将准确 origin 加入 `src-tauri/capabilities/default.json` 和 CSP；当前 capability 仅开放本机 API。Web 与 Tauri 共用 `dist/`，不维护第二份 UI。
 
 ## 文档索引
 
-- [AGENTS.md](AGENTS.md)：仓库 AI 协作、工程约束与前端边界，是治理的权威来源。
-- [CHANGELOG.md](CHANGELOG.md)：版本变化、使用方法、配置和重要限制。
-- [ROADMAP.md](ROADMAP.md)：PlayPair 产品目标、里程碑与验收要求。
-- [PlayPair 1.0 项目框架说明](docs/PlayPair_1.0_模块化框架说明.docx)：PlayPair 1.0 的产品框架原始资料。
-
-依赖版本以 `package.json` 与 `pnpm-lock.yaml` 为准，产品规划以 `ROADMAP.md` 为准，工程边界以 `AGENTS.md` 为准。
+- [AGENTS.md](AGENTS.md)：仓库架构、职责和实施约束。
+- [CHANGELOG.md](CHANGELOG.md)：实现状态、使用方式与边界。
+- [ROADMAP.md](ROADMAP.md)：PlayPair 产品目标与里程碑。
+- [design/PlayPair-M1-Workspace.pen](design/PlayPair-M1-Workspace.pen)：Pen 设计文件，与 React 前端同库维护。
+- [contracts/README.md](contracts/README.md)：前端 API 快照的来源与更新流程。
+- [PlayPair 1.0 项目框架说明](docs/PlayPair_1.0_模块化框架说明.docx)：产品框架原始资料。
