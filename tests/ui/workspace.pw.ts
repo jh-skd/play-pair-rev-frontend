@@ -1,5 +1,57 @@
 import { mkdir } from 'node:fs/promises'
-import { test, expect, makePlanning, openTrip, settleBrowser, tripA, tripB } from './mock-api'
+import { test, expect, makeDraft, makePlanning, openTrip, settleBrowser, tripA, tripB } from './mock-api'
+
+test('trip tools follow the real draft and preview each stop before returning to the plan', async ({ page, mockApi }) => {
+  const plan = makeDraft('杭州')
+  plan.activities[0] = { ...plan.activities[0], location: '西湖', transport: '地铁' }
+  plan.activities[1] = { ...plan.activities[1], location: '杭州老街', transport: '步行' }
+  mockApi.states.set(tripA.id, makePlanning(tripA, { draft: plan, problems: [] }))
+  await openTrip(page)
+
+  await expect(page.getByRole('complementary', { name: '出行规划工具' })).toBeVisible()
+  await page.getByRole('button', { name: '地点总览' }).click()
+  const tools = page.getByRole('complementary', { name: '出行规划工具' })
+  await expect(tools.getByText('西湖', { exact: true })).toBeVisible()
+  await expect(tools.getByText('杭州老街', { exact: true })).toBeVisible()
+  await expect(page.getByText('还没有确定的地点安排。')).toHaveCount(0)
+
+  await page.getByRole('button', { name: '行程预览' }).click()
+  await page.getByRole('button', { name: /播放行程预览/ }).click()
+  const player = page.getByRole('dialog', { name: '行程动画预览' })
+  await expect(player).toBeVisible()
+  await expect(player.getByText('非真实地理位置', { exact: false })).toBeVisible()
+  const next = player.getByRole('button', { name: '下一步：前往 杭州老街' })
+  await expect(next).toBeDisabled()
+  await expect(player.locator('.trip-journey-pin')).toHaveCount(2)
+  await expect(next).toBeEnabled()
+  await expect(player.locator('.trip-journey-pin').first()).toContainText('西湖')
+  await next.click()
+  await expect(player.getByText('全程总览', { exact: true })).toBeVisible()
+  await expect(player.locator('.trip-journey-leg')).toContainText('步行')
+  await player.getByRole('button', { name: '返回行程总览' }).click()
+  await expect(player).toHaveCount(0)
+
+  await page.getByRole('button', { name: '查看完整计划与假设' }).click()
+  await expect(page.getByRole('tabpanel', { name: /^计划/ }).getByRole('heading', { name: '杭州两日出行' })).toBeVisible()
+  expect(mockApi.count('POST', '/trips/trip-a/messages')).toBe(0)
+})
+
+test('long conversations stay inside the viewport and the sidebar fully collapses', async ({ page, mockApi }) => {
+  mockApi.states.set(tripA.id, makePlanning(tripA, { messages: Array.from({ length: 45 }, (_, index) => ({ role: 'assistant', content: `消息 ${index}：${'行程讨论内容'.repeat(80)}` })) }))
+  await openTrip(page)
+  await expect(page.locator('.composer')).toBeInViewport()
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(1001)
+  expect(await page.locator('.conversation').evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true)
+  await page.getByRole('button', { name: '收起出行列表' }).click()
+  await expect(page.locator('.sidebar .brand')).toBeHidden()
+  await expect.poll(() => page.locator('.sidebar').evaluate((element) => element.getBoundingClientRect().width)).toBe(0)
+  await page.getByRole('button', { name: '展开出行列表' }).click()
+  await expect(page.locator('.sidebar .brand')).toBeVisible()
+  await page.getByRole('button', { name: '向 AI 提议一个地点' }).click()
+  await expect(page.getByRole('textbox', { name: '继续讨论这次出行' })).toBeFocused()
+  await expect(page.getByRole('textbox', { name: '继续讨论这次出行' })).toHaveValue('我想添加一个地点：')
+  expect(mockApi.count('POST', '/trips/trip-a/messages')).toBe(0)
+})
 
 test('Chinese composition Enter and keyCode 229 do not send; normal Enter still sends', async ({ page, mockApi }) => {
   await openTrip(page)

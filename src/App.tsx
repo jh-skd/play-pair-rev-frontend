@@ -4,6 +4,8 @@ import {
   ArrowDownToLine,
   ArrowLeft,
   ArrowRight,
+  PanelLeftClose,
+  PanelLeftOpen,
   Check,
   CheckCircle2,
   CircleHelp,
@@ -24,6 +26,7 @@ import { platform } from './platform/runtime'
 import { saveTextFile } from './platform/save-file'
 import { AdminConsole } from './features/admin/AdminConsole'
 import { SettingsView } from './features/settings/SettingsView'
+import { TripTools } from './features/trip/TripTools'
 import { useProofAction } from './lib/use-proof-action'
 import { PoWError } from './lib/pow'
 import './App.css'
@@ -91,6 +94,7 @@ function App() {
   const [planningErrorTripId, setPlanningErrorTripId] = useState<string | null>(null)
   const [toast, setToast] = useState('')
   const [aiDisabled, setAIDisabled] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
 
   const openCreateDialog = (trigger: HTMLElement) => {
     createDialogTriggerRef.current = trigger
@@ -463,8 +467,9 @@ function App() {
       {!token || !user ? (
         <AuthScreen initialError={sessionRestoreError} onSignedIn={handleSignedIn} />
       ) : (
-        <div className={`app-frame ${location.pathname === '/settings' ? 'settings-route' : ''}`} inert={creating}>
+        <div className={`app-frame ${location.pathname === '/settings' ? 'settings-route' : ''} ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`} inert={creating}>
           <aside className="sidebar">
+            <button type="button" className="sidebar-toggle" aria-label={sidebarCollapsed ? '展开出行列表' : '收起出行列表'} aria-expanded={!sidebarCollapsed} onClick={() => setSidebarCollapsed((value) => !value)}>{sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}</button>
             <Link to="/" className="brand" aria-label="Play Pair 首页">
               <span className="brand-mark"><Compass size={19} strokeWidth={2.2} /></span>
               <span>Play Pair</span>
@@ -824,7 +829,7 @@ function TripView({
   if (!trip || !planning) return <div className="route-loading">正在载入…</div>
 
   return (
-    <section className="trip-view">
+    <section className={`trip-view ${tab === 'discussion' ? 'discussion-active' : ''}`}>
       <div className="trip-title-block">
         <div className="trip-title-copy">
           <Link className="back-link" to="/"><ArrowLeft size={15} />全部出行</Link>
@@ -869,18 +874,7 @@ function TripView({
               </form>
             )}
           </div>
-          <aside className="plan-glance">
-            <div className="glance-heading"><div><span className="eyebrow">当前进度</span><h2>{planning.published ? '计划已发布' : planning.draft ? '草稿正在成形' : '刚刚开始'}</h2></div><span className={`status-indicator ${planning.published ? 'done' : planning.draft ? 'working' : ''}`} /></div>
-            <div className="progress-track"><span style={{ width: planning.published ? '100%' : planning.draft ? '64%' : '18%' }} /></div>
-            <div className="glance-meta">
-              {draft?.destinations?.length ? <MetaRow label="目的地" value={draft.destinations.join('、')} /> : <MetaRow label="目的地" value="待讨论" />}
-              <MetaRow label="日期" value={formatDateRange(draft?.start_date, draft?.end_date)} />
-              {draft?.budget ? <MetaRow label="预算" value={formatMoney(draft.budget.total_minor, draft.budget.currency)} /> : <MetaRow label="预算" value="待估算" />}
-            </div>
-            {problems.length > 0 && <button className="attention-link" onClick={() => setTab('plan')}><TriangleAlert size={15} />还有 {problems.length} 项待处理 <ArrowRight size={14} /></button>}
-            {planning.draft && !planning.published && <button className="glance-action" onClick={() => setTab('plan')}>检查计划与假设 <ArrowRight size={15} /></button>}
-            {planning.published && <button className="glance-action" onClick={() => setTab('plan')}>查看已发布的 V1 <ArrowRight size={15} /></button>}
-          </aside>
+          <TripTools key={trip.id} draft={draft} published={Boolean(planning.published)} problems={problems} summary={{ destination: draft?.destinations.join('、') || '待讨论', date: formatDateRange(draft?.start_date, draft?.end_date), budget: draft?.budget ? formatMoney(draft.budget.total_minor, draft.budget.currency) : '待估算' }} onOpenPlan={() => setTab('plan')} onSuggestPlace={() => { setMessage('我想添加一个地点：'); document.getElementById('message')?.focus() }} />
         </div>
       </div>
       <div className="workspace-panel" id="plan-panel" role="tabpanel" aria-labelledby="plan-tab" tabIndex={0} hidden={tab !== 'plan'}>
