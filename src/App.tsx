@@ -56,9 +56,7 @@ function errorText(error: unknown) {
   if (error instanceof PoWError) return error.message
   if (error instanceof ApiError) {
     if (error.code === 'network_error' || error.code === 'request_timeout') {
-      return platform.isDesktop
-        ? '连不上后端。请确认服务已启动，并检查构建时配置的服务地址。'
-        : '连不上后端。请确认服务已启动，并检查 /api 反向代理配置。'
+      return '服务暂时无法连接，请稍后重试。'
     }
     return error.message
   }
@@ -510,7 +508,7 @@ function App() {
                 <LogOut size={16} />
               </button>
             </div>
-            <div className="platform-line">{platform.isDesktop ? '桌面版 · M1' : 'Web · M1'}</div>
+            <div className="platform-line">{platform.isDesktop ? '桌面版' : '网页版'}</div>
           </aside>
 
           <main className="main-area">
@@ -519,7 +517,7 @@ function App() {
                 <span>{location.pathname === '/admin' ? '管理控制台' : location.pathname === '/settings' ? '设置' : '出行规划'}</span>
                 {activeId && selectedTrip && <><span className="breadcrumb-slash">/</span><span className="breadcrumb-current">{selectedTrip.idea}</span></>}
               </div>
-              <div className="service-state">M1 · 个人计划</div>
+              <div className="service-state">你的出行工作台</div>
             </header>
 
             <Routes>
@@ -736,8 +734,6 @@ function HomeView({
           </div>
         </div>
       )}
-
-      <div className="milestone-note"><span className="milestone-mark"><CircleHelp size={16} /></span><span>目前支持个人点子、AI 讨论、假设确认和 V1 发布。邀请好友与共同编辑尚未开放。</span></div>
     </section>
   )
 }

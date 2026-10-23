@@ -48,8 +48,6 @@
 .settings-fields > div { min-height:57px; padding:11px 0; border-top:1px solid #e5eadf; }
 .settings-fields dt { color:#71836d; font-size:11px; }
 .settings-fields dd { margin:5px 0 0; color:#4f624e; font-size:12px; overflow-wrap:anywhere; }
-.settings-caption { display:flex; align-items:flex-start; gap:9px; margin:15px 4px 0; color:#94a38e; font-size:11px; line-height:1.7; }
-.settings-caption svg { flex:none; margin-top:2px; }
 .settings-online { display:flex; align-items:center; gap:6px; color:#7c9c70; font-size:11px; }
 .settings-online i { width:7px; height:7px; border-radius:50%; background:#8eaf7f; box-shadow:0 0 0 3px #e9f2e4; }
 .settings-signout { display:flex; align-items:center; justify-content:space-between; gap:20px; }
