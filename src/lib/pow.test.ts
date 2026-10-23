@@ -65,7 +65,12 @@ describe('PoW challenge and worker lifecycle', () => {
   })
 
   it('distinguishes expiry and unsupported capabilities', async () => {
-    expect(() => validateChallenge({ ...challenge(), expires_at: new Date(0).toISOString() })).toThrow('过期')
+    try {
+      validateChallenge({ ...challenge(), expires_at: new Date(0).toISOString() })
+      throw new Error('Expected the challenge to be expired')
+    } catch (error) {
+      expect(error).toMatchObject({ code: 'expired' })
+    }
     vi.stubGlobal('Worker', undefined)
     await expect(solvePoW(challenge())).rejects.toMatchObject({ code: 'unsupported' })
   })

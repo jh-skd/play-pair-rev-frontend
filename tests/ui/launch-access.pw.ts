@@ -63,7 +63,10 @@ const test = base.extend<{ launch: LaunchApi }>({
     const errors: string[] = []
     context.on('page', (page) => page.on('pageerror', (error) => errors.push(error.message)))
     await context.addInitScript(() => {
-      if (location.origin === 'http://127.0.0.1:5191') sessionStorage.setItem('playpair.m1.session.v1', 'launch-token')
+      if (location.origin === 'http://127.0.0.1:5191') {
+        sessionStorage.setItem('playpair.m1.session.v1', 'launch-token')
+        localStorage.setItem('playpair.locale.v1', 'zh-CN')
+      }
     })
     await context.route('**/*', (route) => launch.handle(route))
     await use(launch)

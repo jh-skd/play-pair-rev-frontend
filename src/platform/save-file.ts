@@ -1,3 +1,5 @@
+import { translate } from '../i18n'
+
 export async function saveTextFile(name: string, contents: string) {
   if ('__TAURI_INTERNALS__' in window) {
     const [{ save }, { writeTextFile }, { documentDir }] = await Promise.all([
@@ -8,7 +10,7 @@ export async function saveTextFile(name: string, contents: string) {
     const documents = await documentDir()
     const separator = documents.includes('\\') ? '\\' : '/'
     const path = await save({
-      title: '保存行程计划',
+      title: translate('保存行程计划'),
       defaultPath: `${documents.replace(/[\\/]+$/, '')}${separator}${name}`,
       filters: [{ name: 'Markdown', extensions: ['md'] }],
     })
@@ -16,7 +18,7 @@ export async function saveTextFile(name: string, contents: string) {
     const documentsRoot = documents.replace(/[\\/]+$/, '').replace(/\\/g, '/')
     const selectedPath = path.replace(/\\/g, '/')
     if (!selectedPath.startsWith(`${documentsRoot}/`)) {
-      throw new Error('出于文件访问权限限制，请将计划保存在“文档”目录内。')
+      throw new Error(translate('出于文件访问权限限制，请将计划保存在“文档”目录内。'))
     }
     await writeTextFile(path, contents)
     return true

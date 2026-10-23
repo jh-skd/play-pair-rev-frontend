@@ -34,6 +34,12 @@ commit SHA tag、provenance 和 SBOM；已有版本 tag 不允许覆盖。发布
 私有 GHCR 中 `play-pair-web` package 需授予后端仓库读取权限。tag 的镜像构建或通知失败时，
 不得移动已发布 tag；修复流程后使用新 tag 重新发布。
 
+## 待合并：默认 English 界面
+
+- English is the first-use default. A persistent language selector switches between English and Simplified Chinese in the sign-in, trip, planning and administrator views.
+- Interface metadata, error messages, native save dialogs, exported plan labels, and date/time/currency formatting follow the selected language. Existing trip content and AI responses from the backend are shown as supplied.
+- The Pen design application was unavailable during implementation, so the `.pen` source has not yet been synced to the English interface.
+
 ## 待合并：上线准入与 AI 管理（前端 Issue #2）
 
 ### 使用与行为
