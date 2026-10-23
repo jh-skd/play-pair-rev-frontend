@@ -6,6 +6,9 @@
 
 M1 界面消费后端账号、个人出行点子、AI 讨论、草稿/假设确认和 V1 发布接口。注册需要一次性注册码；服务端要求安全校验时，前端通过可取消的 Worker 求解 PoW。管理员可通过 `/admin` 管理注册码、AI 设置和查看操作记录，普通账号不提供管理入口。OpenAPI 固定快照位于 `contracts/play-pair-api.yaml`，DTO 由 `src/api/openapi.d.ts` 生成；密钥、数据库、AI provider 和出行规则仍归后端仓库。
 
+稳定 `vX.Y.Z` tag 会构建多架构 Web 镜像并推送 GHCR，然后通知后端仓库执行生产部署。
+生产 secrets、Compose 和部署回滚不在本仓库维护，发布配置见 `CHANGELOG.md`。
+
 当前 Pen 设计文件位于 `design/Play Pair-M1-Workspace.pen`，包含登录、讨论工作区、计划检查三屏。登录页由本地 React 页面导入为可编辑图层，讨论与计划页依据已有 M1 实现重建。Pen → React 的代码生成闭环尚未验证；本轮易读性与交互修复已落在 React 中，因 Pen 应用连接不可用，设计文件仍待同步，详见 CHANGELOG。
 
 ## 快速开始
