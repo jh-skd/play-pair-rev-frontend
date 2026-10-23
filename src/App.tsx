@@ -96,9 +96,10 @@ function App() {
   const [aiDisabled, setAIDisabled] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
 
-  const openCreateDialog = (trigger: HTMLElement) => {
+  const openCreateDialog = (trigger: HTMLElement, idea?: string) => {
     createDialogTriggerRef.current = trigger
     setCreateError('')
+    if (idea) setCreateIdea(idea)
     setCreating(true)
   }
 
@@ -535,7 +536,7 @@ function App() {
                   email={user.email}
                   trips={trips}
                   busy={listBusy}
-                  onCreate={(trigger) => openCreateDialog(trigger)}
+                  onCreate={openCreateDialog}
                   onOpen={(trip) => navigate(`/trips/${encodeURIComponent(trip.id)}`)}
                   onRefresh={() => void loadTrips(token)}
                 />
@@ -557,7 +558,7 @@ function App() {
                   onCancelProof={proofAction.cancel}
                 />
               )} />
-              <Route path="*" element={<HomeView email={user.email} trips={trips} busy={listBusy} onCreate={(trigger) => openCreateDialog(trigger)} onOpen={(trip) => navigate(`/trips/${encodeURIComponent(trip.id)}`)} onRefresh={() => void loadTrips(token)} />} />
+              <Route path="*" element={<HomeView email={user.email} trips={trips} busy={listBusy} onCreate={openCreateDialog} onOpen={(trip) => navigate(`/trips/${encodeURIComponent(trip.id)}`)} onRefresh={() => void loadTrips(token)} />} />
             </Routes>
           </main>
         </div>
@@ -692,20 +693,28 @@ function HomeView({
   email: string
   trips: Trip[]
   busy: boolean
-  onCreate: (trigger: HTMLElement) => void
+  onCreate: (trigger: HTMLElement, idea?: string) => void
   onOpen: (trip: Trip) => void
   onRefresh: () => void
 }) {
+  const [idea, setIdea] = useState('')
   return (
     <section className="home-view">
       <div className="home-intro">
-        <div>
-          <span className="eyebrow">你的出行空间</span>
-          <h1>想法从这里开始</h1>
-          <p>{email} 的个人计划，只对你可见。</p>
+        <div className="home-intro-content">
+          <span className="eyebrow">A LITTLE IDEA, A NEW JOURNEY</span>
+          <h1>下一站，去哪里？</h1>
+          <p>从一句出行想法开始，把目的地、时间和预算慢慢聊成计划。</p>
+          <form className="home-idea-form" onSubmit={(event) => { event.preventDefault(); onCreate(event.currentTarget.querySelector('button')!, idea.trim() || undefined) }}>
+            <input aria-label="旅行想法" value={idea} onChange={(event) => setIdea(event.target.value)} maxLength={4000} placeholder="想去哪里 / 玩几天 / 预算多少，告诉我你的想法" />
+            <button type="submit" aria-label="开始规划"><ArrowRight size={18} /></button>
+          </form>
+          <div className="home-inspiration" aria-label="出行灵感">
+            {['周末出逃', '城市漫游', '人文探索', '山海之间'].map((hint) => <button type="button" key={hint} onClick={() => setIdea(hint)}>{hint}</button>)}
+          </div>
         </div>
-        <button className="button-primary" onClick={(event) => onCreate(event.currentTarget)}><Plus size={17} />新建出行</button>
       </div>
+      <p className="home-private-note">{email} 的个人计划，只对你可见。</p>
 
       {trips.length === 0 ? (
         <div className="empty-overview">

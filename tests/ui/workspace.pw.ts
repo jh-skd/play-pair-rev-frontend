@@ -1,6 +1,23 @@
 import { mkdir } from 'node:fs/promises'
 import { test, expect, makeDraft, makePlanning, openTrip, settleBrowser, tripA, tripB } from './mock-api'
 
+test('home idea form and inspiration use the existing create flow without submitting early', async ({ page, mockApi }) => {
+  await page.goto('/')
+  const hero = page.locator('.home-intro')
+  await expect(hero.getByRole('heading', { name: '下一站，去哪里？' })).toBeVisible()
+  await hero.getByRole('button', { name: '城市漫游' }).click()
+  await expect(hero.getByRole('textbox', { name: '旅行想法' })).toHaveValue('城市漫游')
+  await hero.getByRole('textbox', { name: '旅行想法' }).fill('找个周末去杭州散步')
+  await hero.getByRole('button', { name: '开始规划' }).click()
+  const dialog = page.getByRole('dialog', { name: '先说说你想去哪' })
+  await expect(dialog.getByRole('textbox', { name: '出行点子' })).toHaveValue('找个周末去杭州散步')
+  expect(mockApi.count('POST', '/trips')).toBe(0)
+  await dialog.getByRole('button', { name: '取消' }).click()
+  await expect(hero.getByRole('button', { name: '开始规划' })).toBeFocused()
+  await mkdir('output/playwright', { recursive: true })
+  await page.screenshot({ path: 'output/playwright/home-1440.png', fullPage: true })
+})
+
 test('trip tools follow the real draft and preview each stop before returning to the plan', async ({ page, mockApi }) => {
   const plan = makeDraft('杭州')
   plan.activities[0] = { ...plan.activities[0], location: '西湖', transport: '地铁' }
