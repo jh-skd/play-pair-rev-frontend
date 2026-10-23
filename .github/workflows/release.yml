@@ -1,0 +1,108 @@
+name: Production web image
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Verify frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm api:check
+          pnpm lint
+          pnpm test
+          pnpm build
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve image repository
+        run: |
+          owner=${GITHUB_REPOSITORY_OWNER,,}
+          echo "WEB_IMAGE_REPOSITORY=ghcr.io/${owner}/play-pair-web" >> "$GITHUB_ENV"
+
+      - name: Reject a changed stable tag
+        run: |
+          if docker buildx imagetools inspect \
+            "${WEB_IMAGE_REPOSITORY}:${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            echo "Image tag ${GITHUB_REF_NAME} already exists; stable tags are immutable." >&2
+            exit 1
+          fi
+
+      - name: Build and publish Web image
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          platforms: ${{ vars.IMAGE_PLATFORMS || 'linux/amd64,linux/arm64' }}
+          tags: |
+            ${{ env.WEB_IMAGE_REPOSITORY }}:${{ github.ref_name }}
+            ${{ env.WEB_IMAGE_REPOSITORY }}:sha-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ github.ref_name }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: mode=max
+          sbom: true
+
+      - name: Record immutable image reference
+        id: image
+        env:
+          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          echo "reference=${WEB_IMAGE_REPOSITORY}@${IMAGE_DIGEST}" >> "$GITHUB_OUTPUT"
+
+      - name: Notify backend deployment
+        env:
+          GH_TOKEN: ${{ secrets.PLAY_PAIR_BACKEND_DEPLOY_TOKEN }}
+          BACKEND_REPOSITORY: ${{ vars.BACKEND_REPOSITORY || 'Jason-skd/play-pair-rev' }}
+          WEB_IMAGE: ${{ steps.image.outputs.reference }}
+        run: |
+          test -n "$GH_TOKEN" || {
+            echo "PLAY_PAIR_BACKEND_DEPLOY_TOKEN is required for automatic deployment." >&2
+            exit 1
+          }
+          jq -n \
+            --arg image "$WEB_IMAGE" \
+            --arg version "$GITHUB_REF_NAME" \
+            --arg revision "$GITHUB_SHA" \
+            '{
+              event_type: "frontend-image-released",
+              client_payload: {
+                web_image: $image,
+                frontend_version: $version,
+                frontend_revision: $revision
+              }
+            }' |
+            gh api --method POST "repos/${BACKEND_REPOSITORY}/dispatches" --input -

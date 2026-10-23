@@ -1,5 +1,24 @@
 # 变更记录
 
+## 待合并：Web 镜像发布
+
+稳定 `vX.Y.Z` tag 现在会先执行契约、Lint 和单元测试，再构建
+`ghcr.io/OWNER/play-pair-web` 的 `linux/amd64,linux/arm64` 镜像。镜像同时获得版本 tag、
+commit SHA tag、provenance 和 SBOM；已有版本 tag 不允许覆盖。发布完成后通过
+`frontend-image-released` repository dispatch 把完整 digest 交给后端生产部署工作流。
+
+镜像内的非特权 nginx 托管 Vite 产物，提供 SPA 回退、安全响应头、健康探针和 `/api/`
+同源反向代理。生产 secrets、数据库、服务器 runner 和部署回滚仍归后端仓库。
+
+使用前需在 GitHub 仓库配置：
+
+- secret `PLAY_PAIR_BACKEND_DEPLOY_TOKEN`：只允许触发后端 repository dispatch；
+- optional variable `BACKEND_REPOSITORY`：默认 `Jason-skd/play-pair-rev`；
+- optional variable `IMAGE_PLATFORMS`：默认 `linux/amd64,linux/arm64`。
+
+私有 GHCR 中 `play-pair-web` package 需授予后端仓库读取权限。tag 的镜像构建或通知失败时，
+不得移动已发布 tag；修复流程后使用新 tag 重新发布。
+
 ## 待合并：上线准入与 AI 管理（前端 Issue #2）
 
 ### 使用与行为
