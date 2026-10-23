@@ -76,6 +76,8 @@ test('members cannot navigate to admin actions even by direct URL', async ({ pag
   await page.goto('/admin')
   await expect(page.getByRole('heading', { name: '没有管理员权限' })).toBeVisible()
   await expect(page.getByRole('link', { name: '管理控制台', exact: true })).toHaveCount(0)
+  await page.goto('/settings')
+  await expect(page.getByRole('link', { name: /管理中心/ })).toHaveCount(0)
   expect(launch.calls.filter((call) => call.path.startsWith('/admin/'))).toEqual([])
 })
 

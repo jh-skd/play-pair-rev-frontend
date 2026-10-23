@@ -85,7 +85,7 @@ export class MockApi {
     return {
       requested,
       respond: async (body: unknown, status = 200) => {
-        await (await requested).fulfill({ status, json: body })
+        await (await requested).fulfill(status === 204 ? { status } : { status, json: body })
       },
     }
   }

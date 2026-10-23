@@ -25,10 +25,10 @@ export default defineConfig({
   },
   projects: [{
     name: 'chromium',
-    use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 1000 } },
+    use: { ...devices['Desktop Chrome'], ...(process.env.UI_TEST_BROWSER_CHANNEL ? { channel: process.env.UI_TEST_BROWSER_CHANNEL } : {}), viewport: { width: 1440, height: 1000 } },
   }],
   webServer: {
-    command: 'pnpm dev --host 127.0.0.1 --port 5191 --strictPort',
+    command: 'node ./node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5191 --strictPort',
     url: testOrigin,
     timeout: 60_000,
     reuseExistingServer: false,

@@ -13,6 +13,7 @@ import {
   MessageCircle,
   Plus,
   Send,
+  Settings2,
   Sparkles,
   TriangleAlert,
   X,
@@ -22,9 +23,11 @@ import { ApiError, api, getAssumptionIds } from './lib/api'
 import { platform } from './platform/runtime'
 import { saveTextFile } from './platform/save-file'
 import { AdminConsole } from './features/admin/AdminConsole'
+import { SettingsView } from './features/settings/SettingsView'
 import { useProofAction } from './lib/use-proof-action'
 import { PoWError } from './lib/pow'
 import './App.css'
+import './ui-theme.css'
 
 const SESSION_KEY = 'playpair.m1.session.v1'
 
@@ -462,7 +465,7 @@ function App() {
       {!token || !user ? (
         <AuthScreen initialError={sessionRestoreError} onSignedIn={handleSignedIn} />
       ) : (
-        <div className="app-frame" inert={creating}>
+        <div className={`app-frame ${location.pathname === '/settings' ? 'settings-route' : ''}`} inert={creating}>
           <aside className="sidebar">
             <Link to="/" className="brand" aria-label="Play Pair 首页">
               <span className="brand-mark"><Compass size={19} strokeWidth={2.2} /></span>
@@ -498,6 +501,7 @@ function App() {
             {listError && <p className="sidebar-error" role="alert">{listError}</p>}
             <div className="sidebar-spacer" />
 
+            <Link to="/settings" className={`settings-nav-link ${location.pathname === '/settings' ? 'active' : ''}`}><Settings2 size={16} />设置</Link>
             {user.role === 'admin' && <Link to="/admin" className="admin-nav-link">管理控制台</Link>}
             <div className="account-row">
               <span className="account-avatar">{user.email.slice(0, 1).toUpperCase()}</span>
@@ -512,13 +516,14 @@ function App() {
           <main className="main-area">
             <header className="topbar">
               <div className="breadcrumb">
-                <span>{location.pathname === '/admin' ? '管理控制台' : '出行规划'}</span>
+                <span>{location.pathname === '/admin' ? '管理控制台' : location.pathname === '/settings' ? '设置' : '出行规划'}</span>
                 {activeId && selectedTrip && <><span className="breadcrumb-slash">/</span><span className="breadcrumb-current">{selectedTrip.idea}</span></>}
               </div>
               <div className="service-state">M1 · 个人计划</div>
             </header>
 
             <Routes>
+              <Route path="/settings" element={<SettingsView user={user} onLogout={() => void logout()} />} />
               <Route path="/admin" element={user.role === 'admin'
                 ? <AdminConsole key={token} token={token} onUnauthorized={clearSession} onAIConfigChange={(enabled) => setAIDisabled(!enabled)} />
                 : <section className="home-view"><h1>没有管理员权限</h1><p>此页面仅对管理员开放。</p><Link className="text-action" to="/">返回我的出行</Link></section>} />
@@ -636,16 +641,16 @@ function AuthScreen({ onSignedIn, initialError }: { onSignedIn: (token: string, 
   return (
     <div className="auth-page">
       <div className="auth-visual">
-        <img src="/assets/friends-outdoors.jpg" alt="朋友们在户外草地上野餐交流" />
-        <div className="auth-photo-shade" />
         <div className="auth-brand"><span className="brand-mark"><Compass size={19} /></span><span>Play Pair</span></div>
-        <div className="auth-image-caption"><span>先有一个念头</span><span className="caption-divider" /><span>再一起走成计划</span></div>
+        <div className="auth-scene-copy"><span className="eyebrow">把想法，变成下一站</span><h2>好旅程，<br />从<span>一起</span>开始。</h2><p>从一句“我们去看看吧”，到一份真正属于大家的旅行计划。</p></div>
+        <div className="auth-scene-art" aria-hidden="true"><div className="auth-scene-sun" /><div className="auth-scene-hill auth-scene-hill-back" /><div className="auth-scene-hill auth-scene-hill-front" /><span className="auth-scene-pin auth-scene-pin-first" /><span className="auth-scene-pin auth-scene-pin-last" /><div className="auth-scene-card"><Compass size={19} /><span><strong>我们的下一站</strong><small>一起计划 · 一起出发</small></span></div></div>
+        <div className="auth-image-caption"><span>01 / 03</span><span>每一次出发，都值得期待</span></div>
       </div>
       <div className="auth-panel">
         <div className="auth-form-wrap">
           <div className="auth-mobile-brand"><span className="brand-mark"><Compass size={19} /></span><span>Play Pair</span></div>
           <span className="eyebrow">AI 出行规划</span>
-          <h1>{mode === 'login' ? '继续你的计划' : '创建一个账号'}</h1>
+          <h1>{mode === 'login' ? '欢迎回来。' : '创建一个账号。'}</h1>
           <p className="auth-copy">把不完整的点子，一步步聊成可以出发的计划。</p>
           <form className="auth-form" onSubmit={(event) => void submit(event)}>
             <label className="field-label" htmlFor="email">邮箱</label>
