@@ -43,12 +43,6 @@ body { background:var(--paper); }
 .discussion-column { display:flex; flex-direction:column; min-height:0; padding:20px 24px; border:1px solid #e5ebdf; border-radius:18px 0 0 18px; background:#fffefa; }
 .idea-origin { flex:none; border:0; border-radius:12px; background:#f1f5eb; }
 .idea-label { color:#799369; }
-.chat-gap-audit { flex:none; margin-top:12px; padding:10px 14px; border:1px solid #e8e6d8; border-radius:12px; background:#fbfaf4; color:#68745d; font-size:12px; }
-.chat-gap-audit summary { display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:650; }
-.chat-gap-audit summary span { margin-left:auto; color:#a39275; font-size:11px; font-weight:400; }
-.chat-gap-audit-content { display:grid; gap:6px; margin-top:10px; padding-top:10px; border-top:1px solid #efebde; }
-.chat-gap-audit-content p { margin:0; line-height:1.6; }
-.chat-gap-audit-content strong { margin-right:8px; color:#626e51; }
 .conversation { flex:1; min-height:0; max-height:calc(100vh - 430px); overflow-y:auto; padding:22px 6px 18px; scrollbar-color:#dce6d5 transparent; }
 .message.user .message-body { border-radius:14px 14px 4px 14px; background:#e9f1e4; }
 .message.assistant .message-body { padding:12px 15px; border:1px solid #e9eee4; border-radius:4px 14px 14px 14px; background:#f9fbf6; }

@@ -1,19 +1,6 @@
 import { mkdir } from 'node:fs/promises'
 import { test, expect, makePlanning, openTrip, settleBrowser, tripA, tripB } from './mock-api'
 
-test('development chat gap audit distinguishes available APIs from missing collaboration features', async ({ page, mockApi }) => {
-  await openTrip(page)
-  const audit = page.locator('.chat-gap-audit')
-  await expect(audit).toBeVisible()
-  await expect(audit.getByText('个人出行的 AI 讨论', { exact: false })).toBeVisible()
-  await expect(audit.getByText('GET /places', { exact: false })).toBeVisible()
-  await expect(audit.getByText('POST /routes/walking', { exact: false })).toBeVisible()
-  await expect(audit.getByText('群聊与成员', { exact: false })).toBeVisible()
-  await audit.locator('summary').click()
-  await expect(audit.getByText('群聊与成员', { exact: false })).toBeHidden()
-  expect(mockApi.calls.filter((call) => call.path.startsWith('/places') || call.path.startsWith('/routes/'))).toEqual([])
-})
-
 test('Chinese composition Enter and keyCode 229 do not send; normal Enter still sends', async ({ page, mockApi }) => {
   await openTrip(page)
   const composer = page.getByRole('textbox', { name: '继续讨论这次出行' })

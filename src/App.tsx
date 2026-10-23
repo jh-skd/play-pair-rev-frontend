@@ -847,14 +847,6 @@ function TripView({
         <div className="discussion-layout">
           <div className="discussion-column">
             <div className="idea-origin"><span className="idea-label">最初的点子</span><p>{trip.idea}</p><small>创建于 {formatDate(trip.created_at)}</small></div>
-            {import.meta.env.DEV && <details className="chat-gap-audit" open>
-              <summary>聊天区功能对照 <span>仅开发预览</span></summary>
-              <div className="chat-gap-audit-content">
-                <p><strong>已可用</strong>个人出行的 AI 讨论、消息历史与草稿确认。</p>
-                <p><strong>前端待接入</strong>地点搜索（GET /places）、步行距离与用时（POST /routes/walking）；地图展示与行程动画尚未制作。</p>
-                <p><strong>需要新接口</strong>群聊与成员、地点提议及通过／否决／讨论中状态、公交／地铁／打车／骑行等交通推荐。当前只有步行路线估算。</p>
-              </div>
-            </details>}
             <div className="conversation" aria-live="polite">
               {planning.messages.length === 0 ? (
                 <div className="conversation-start"><span className="assistant-avatar"><Sparkles size={17} /></span><div><strong>计划从点子开始</strong><p>告诉我时间、同行的人、预算或担心的事。还没确定的部分，也可以先留空。</p></div></div>
