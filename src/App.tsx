@@ -478,11 +478,11 @@ function App() {
 
             <button className="new-trip-button" onClick={(event) => openCreateDialog(event.currentTarget)}>
               <Plus size={17} />
-              <span>新建出行</span>
+              <span>创建群聊</span>
             </button>
 
-            <div className="sidebar-section-label">我的出行</div>
-            <nav className="trip-nav" aria-label="我的出行">
+            <div className="sidebar-section-label">我的群聊</div>
+            <nav className="trip-nav" aria-label="我的群聊">
               {trips.map((trip) => (
                 <Link
                   key={trip.id}
@@ -570,13 +570,13 @@ function App() {
             <div className="dialog-heading">
               <div>
                 <span className="eyebrow">开始一个计划</span>
-                <h2 id="create-title">先说说你想去哪</h2>
+                <h2 id="create-title">创建群聊</h2>
               </div>
               <button className="icon-button subtle" aria-label="关闭" disabled={createBusy} onClick={() => setCreating(false)}><X size={19} /></button>
             </div>
-            <p id="create-description" className="dialog-copy">时间、地点和预算都可以之后再聊。</p>
+            <p id="create-description" className="dialog-copy">创建出行讨论，和 AI 一起完善计划。</p>
             <form onSubmit={(event) => void createTrip(event)}>
-              <label className="field-label" htmlFor="trip-idea">出行点子</label>
+              <label className="field-label" htmlFor="trip-idea">群聊主题</label>
               <textarea
                 id="trip-idea"
                 autoFocus
@@ -585,14 +585,14 @@ function App() {
                 value={createIdea}
                 disabled={createBusy}
                 onChange={(event) => setCreateIdea(event.target.value)}
-                placeholder="例如：想找个周末去杭州走走，两个人，预算还没定。"
+                placeholder="例如：周末去杭州走走，大家一起商量时间和安排。"
               />
               <div className="field-meta"><span>先从一个想法开始</span><span>{createIdea.length}/4000</span></div>
               {createError && <p className="form-error" role="alert">{createError}</p>}
               <div className="dialog-actions">
                 <button type="button" className="button-secondary" disabled={createBusy} onClick={() => setCreating(false)}>取消</button>
                 <button type="submit" className="button-primary" disabled={!createIdea.trim() || createBusy}>
-                  {createBusy ? '创建中…' : '创建计划'} <ArrowRight size={16} />
+                  {createBusy ? '创建中…' : '创建群聊'} <ArrowRight size={16} />
                 </button>
               </div>
             </form>
@@ -714,7 +714,7 @@ function HomeView({
           </div>
         </div>
       </div>
-      <p className="home-private-note">{email} 的个人计划，只对你可见。</p>
+      <p className="home-private-note">{email} 的出行空间</p>
 
       {trips.length === 0 ? (
         <div className="empty-overview">
@@ -733,7 +733,7 @@ function HomeView({
       ) : (
         <div className="trip-overview-section">
           <div className="section-heading">
-            <div><h2>最近的计划</h2><span>{trips.length} 条出行</span></div>
+            <div><h2>最近的群聊</h2><span>{trips.length} 个群聊</span></div>
             <button className="quiet-link" onClick={onRefresh} disabled={busy}>{busy ? '刷新中…' : '刷新列表'}</button>
           </div>
           <div className="trip-list">
@@ -860,7 +860,8 @@ function TripView({
       <div className="workspace-panel" id="discussion-panel" role="tabpanel" aria-labelledby="discussion-tab" tabIndex={0} hidden={tab !== 'discussion'}>
         <div className="discussion-layout">
           <div className="discussion-column">
-            <div className="idea-origin"><span className="idea-label">最初的点子</span><p>{trip.idea}</p><small>创建于 {formatDate(trip.created_at)}</small></div>
+            <div className="discussion-head"><div><span className="discussion-kicker">群聊 · 出行规划</span><h2>{trip.idea}</h2><p>你和 Play Pair 助手一起，把想法聊成可执行的行程。</p></div><span className="discussion-status"><i />进行中</span></div>
+            <div className="idea-origin"><span className="idea-label">群聊主题</span><p>{trip.idea}</p><small>创建于 {formatDate(trip.created_at)} · 当前为你与 AI 的出行讨论</small></div>
             <div className="conversation" aria-live="polite">
               {planning.messages.length === 0 ? (
                 <div className="conversation-start"><span className="assistant-avatar"><Sparkles size={17} /></span><div><strong>计划从点子开始</strong><p>告诉我时间、同行的人、预算或担心的事。还没确定的部分，也可以先留空。</p></div></div>
@@ -877,8 +878,8 @@ function TripView({
             {planning.published && <div className="published-banner"><CheckCircle2 size={17} /><span>V1 已发布，当前计划已锁定为只读。</span><button onClick={() => setTab('plan')}>查看计划</button></div>}
             {!planning.published && (
               <form className="composer" onSubmit={(event) => { event.preventDefault(); void submitMessage() }}>
-                <label className="sr-only" htmlFor="message">继续讨论这次出行</label>
-                <textarea id="message" rows={3} maxLength={4000} value={message} onChange={(event) => setMessage(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); void submitMessage() } }} placeholder="继续补充想法…" />
+                <label className="sr-only" htmlFor="message">继续讨论群聊</label>
+                <textarea id="message" rows={3} maxLength={4000} value={message} onChange={(event) => setMessage(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); void submitMessage() } }} placeholder="在群聊里补充想法…" />
                 <div className="composer-foot"><span>Enter 发送 · Shift + Enter 换行</span><button type="submit" className="send-button" aria-label="发送消息" disabled={!message.trim() || loading}><Send size={17} /></button></div>
               </form>
             )}

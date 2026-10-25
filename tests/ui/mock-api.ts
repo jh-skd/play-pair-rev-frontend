@@ -179,7 +179,7 @@ export { expect }
 export async function openTrip(page: Page, trip = tripA) {
   await page.goto('/trips/' + trip.id)
   await expect(page.getByRole('heading', { level: 1, name: trip.idea })).toBeVisible()
-  await expect(page.getByRole('textbox', { name: '继续讨论这次出行' })).toBeEnabled()
+  await expect(page.getByRole('textbox', { name: '继续讨论群聊' })).toBeEnabled()
 }
 
 export async function settleBrowser(page: Page) {

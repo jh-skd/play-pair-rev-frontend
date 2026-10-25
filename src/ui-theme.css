@@ -62,6 +62,13 @@ body { background:var(--paper); }
 .workspace-tabs > button.selected { color:#658459; }
 .discussion-layout { grid-template-columns:minmax(0,1fr) minmax(310px,35%); gap:0; align-items:stretch; min-height:0; padding-top:20px; }
 .discussion-column { display:flex; flex-direction:column; min-height:0; padding:20px 24px; border:1px solid #e5ebdf; border-radius:18px 0 0 18px; background:#fffefa; }
+.discussion-head { display:flex; align-items:flex-start; justify-content:space-between; gap:18px; flex:none; padding:0 2px 17px; border-bottom:1px solid #edf1e9; }
+.discussion-head > div { flex:1; min-width:0; }
+.discussion-kicker { display:block; margin-bottom:7px; color:#91a587; font-size:10px; font-weight:700; letter-spacing:1.3px; }
+.discussion-head h2 { margin:0; overflow:hidden; color:#4d684b; font-size:19px; font-weight:650; text-overflow:ellipsis; white-space:nowrap; }
+.discussion-head p { margin:6px 0 0; color:#9aa895; font-size:11px; }
+.discussion-status { display:flex; align-items:center; gap:6px; flex:none; padding:6px 9px; border-radius:999px; color:#719167; background:#edf5e9; font-size:10px; }
+.discussion-status i { width:6px; height:6px; border-radius:50%; background:#8caf7c; box-shadow:0 0 0 3px #dcebd7; }
 .idea-origin { flex:none; border:0; border-radius:12px; background:#f1f5eb; }
 .idea-label { color:#799369; }
 .conversation { flex:1; min-height:0; overflow-y:auto; overflow-wrap:anywhere; padding:22px 6px 18px; scrollbar-color:#dce6d5 transparent; }
