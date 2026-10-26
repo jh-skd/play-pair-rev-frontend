@@ -37,6 +37,7 @@ commit SHA tag、provenance 和 SBOM；已有版本 tag 不允许覆盖。发布
 ## 待合并：默认 English 界面
 
 - English is the first-use default. A persistent language selector switches between English and Simplified Chinese in the sign-in, trip, planning and administrator views.
+- Rebased onto the trip workspace UI (#6): its chat entry, trip tools, journey preview and settings views are translated as well.
 - Interface metadata, error messages, native save dialogs, exported plan labels, and date/time/currency formatting follow the selected language. Existing trip content and AI responses from the backend are shown as supplied.
 - The Pen design application was unavailable during implementation, so the `.pen` source has not yet been synced to the English interface.
 
