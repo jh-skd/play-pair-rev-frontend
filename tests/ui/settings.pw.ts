@@ -18,6 +18,6 @@ test('settings categories show the signed-in account and revoke the session on l
   const logout = mockApi.hold('DELETE', '/sessions/current')
   await page.getByRole('button', { name: '退出登录' }).last().click()
   await logout.respond(null, 204)
-  await expect(page.getByRole('heading', { name: '欢迎回来。' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: '登录', exact: true })).toHaveAttribute('aria-selected', 'true')
   expect(mockApi.count('DELETE', '/sessions/current')).toBe(1)
 })
