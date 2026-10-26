@@ -195,6 +195,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search candidate places in a mainland Chinese city (GCJ-02)
+         * @description Returns alternatives, not confirmed destinations. Stateless; does not modify a trip. Requires server-side AMAP_API_KEY. Other regions may be unsupported.
+         */
+        get: operations["searchPlaces"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/routes/walking": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Estimate a walking route between two GCJ-02 coordinates
+         * @description Advice only, never modifies a trip or a plan. No route returns 404; unsupported area or provider failure returns 503.
+         */
+        post: operations["getWalkingRoute"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/trips": {
         parameters: {
             query?: never;
@@ -202,7 +242,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List owned trips */
+        /**
+         * List trips owned by or shared with the current user
+         * @description Returns only trip metadata (ID, owner ID, initial idea, revision and timestamps). Membership grants no access to private M1 discussion or drafts, idea updates, or invitation management.
+         */
         get: operations["listTrips"];
         put?: never;
         /** Create a trip from an initial idea */
@@ -222,7 +265,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Read an owned trip */
+        /**
+         * Read trip metadata as the owner or a member
+         * @description Returns the same metadata fields as GET /trips. Private M1 discussion and drafts remain owner-only; membership does not grant idea updates or invitation management.
+         */
         get: operations["getTrip"];
         put?: never;
         post?: never;
@@ -328,10 +374,162 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/trips/{id}/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a reusable trip invitation */
+        post: operations["createInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invitations/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        /** Preview immutable V1 through a valid invitation */
+        get: operations["previewInvitation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invitations/{token}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept an invitation and join the trip */
+        post: operations["acceptInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips/{id}/invitations/{invitation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+                invitation_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke a trip invitation without removing existing members */
+        delete: operations["revokeInvitation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips/{id}/shared-plan/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read saved shared-plan snapshots as the owner or a member
+         * @description Returns complete snapshots, newest revision first, including immutable V1. Pass the last returned revision as before_revision to read older snapshots; an empty list means the end of history. Each page uses a consistent snapshot. Reading history never changes the current plan. To reuse old content, submit it to PUT shared-plan with the current revision; all current constraints are rechecked.
+         */
+        get: operations["listSharedPlanHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips/{id}/shared-plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        /** Read the current shared plan as the owner or a member */
+        get: operations["getSharedPlan"];
+        /**
+         * Save a complete shared plan using the current revision
+         * @description Preserves existing constraints and requirements. A stale revision returns 409; reread the current plan before retrying. Each successful save appends a snapshot and advances the trip revision.
+         */
+        put: operations["saveSharedPlan"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description GCJ-02 longitude and latitude returned by Amap; not WGS84 or screen coordinates. */
+        GeoCoordinate: {
+            longitude: number;
+            latitude: number;
+        };
+        Place: {
+            id: string;
+            name: string;
+            address: string;
+            coordinate: components["schemas"]["GeoCoordinate"];
+            /** @enum {string} */
+            source: "amap";
+        };
+        PlaceList: {
+            places: components["schemas"]["Place"][];
+        };
+        WalkingRouteRequest: {
+            origin: components["schemas"]["GeoCoordinate"];
+            destination: components["schemas"]["GeoCoordinate"];
+        };
+        WalkingRoute: {
+            origin: components["schemas"]["GeoCoordinate"];
+            destination: components["schemas"]["GeoCoordinate"];
+            /** @enum {string} */
+            mode: "walking";
+            distance_meters: number;
+            duration_seconds: number;
+            /** @enum {string} */
+            source: "amap";
+        };
         PoWChallengeRequest: {
             /** @enum {string} */
             purpose: "registration" | "ai_discussion";
@@ -410,6 +608,44 @@ export interface components {
         };
         AdminAuditList: {
             events: components["schemas"]["AdminAuditEvent"][];
+        };
+        SharedPlanHistory: {
+            revisions: components["schemas"]["SharedPlan"][];
+        };
+        SharedPlan: {
+            trip_id: string;
+            /** Format: int64 */
+            revision: number;
+            plan: components["schemas"]["PlanDraft"];
+            confirmed_assumptions: string[];
+            editor_id: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        SaveSharedPlanRequest: {
+            /** Format: int64 */
+            revision: number;
+            plan: components["schemas"]["PlanDraft"];
+            confirmed_assumptions: string[];
+        };
+        EmptyRequest: Record<string, never>;
+        CreatedInvitation: {
+            id: string;
+            trip_id: string;
+            /** @description Invitation credential returned only when created. */
+            token: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        InvitationPreview: {
+            trip_id: string;
+            idea: string;
+            version: components["schemas"]["PublishedPlan"];
+        };
+        AcceptInvitationResponse: {
+            trip_id: string;
         };
         RegisterRequest: {
             /** Format: email */
@@ -1044,6 +1280,67 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    searchPlaces: {
+        parameters: {
+            query: {
+                query: string;
+                city: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Up to ten candidate places, or an empty list if none match */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaceList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            422: components["responses"]["Error"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getWalkingRoute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WalkingRouteRequest"];
+            };
+        };
+        responses: {
+            /** @description Provider-estimated walking route */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WalkingRoute"];
+                };
+            };
+            400: components["responses"]["InvalidJSON"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["Error"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Error"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
     listTrips: {
         parameters: {
             query?: {
@@ -1056,7 +1353,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Owned trips */
+            /** @description Trips owned by or shared with the current user */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1311,6 +1608,275 @@ export interface operations {
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
             422: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    createInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmptyRequest"];
+            };
+        };
+        responses: {
+            /** @description Created invitation; token is returned only at creation */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedInvitation"];
+                };
+            };
+            400: components["responses"]["InvalidJSON"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    previewInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Trip idea and published V1 */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationPreview"];
+                };
+            };
+            /** @description Invitation is invalid, missing, expired, or revoked */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    acceptInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmptyRequest"];
+            };
+        };
+        responses: {
+            /** @description Joined trip, including repeated acceptance of a valid invitation */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcceptInvitationResponse"];
+                };
+            };
+            400: components["responses"]["InvalidJSON"];
+            401: components["responses"]["Unauthenticated"];
+            /** @description Invitation is invalid, missing, expired, or revoked */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    revokeInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+                invitation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Invitation revoked, including repeated revocation */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listSharedPlanHistory: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Exclusive revision cursor; zero or omitted starts at the newest revision. */
+                before_revision?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of immutable snapshots including V1 and saved edits */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedPlanHistory"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Trip is inaccessible, missing, or has no published V1 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            422: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getSharedPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Latest shared snapshot, or V1 before the first edit */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedPlan"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Trip is inaccessible, missing, or has no published V1 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            422: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    saveSharedPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveSharedPlanRequest"];
+            };
+        };
+        responses: {
+            /** @description Saved shared plan with its new revision and edit metadata */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedPlan"];
+                };
+            };
+            400: components["responses"]["InvalidJSON"];
+            401: components["responses"]["Unauthenticated"];
+            /** @description Trip is inaccessible, missing, or has no published V1 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Stale revision or an unconfirmed plan assumption */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            /** @description Invalid input, incomplete plan, or weakened existing constraints */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             default: components["responses"]["Error"];
         };
     };
