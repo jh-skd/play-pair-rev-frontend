@@ -29,26 +29,29 @@ import { SettingsView } from './features/settings/SettingsView'
 import { TripTools } from './features/trip/TripTools'
 import { useProofAction } from './lib/use-proof-action'
 import { PoWError } from './lib/pow'
+import { getStoredLocale, translate as t } from './i18n'
+import { useLocale } from './LocaleProvider'
+import { LanguageSelect } from './LanguageSelect'
 import './App.css'
 import './ui-theme.css'
 
 const SESSION_KEY = 'playpair.m1.session.v1'
 
 function formatDate(value?: string) {
-  if (!value) return '日期待讨论'
+  if (!value) return t('日期待讨论')
   const date = new Date(`${value.slice(0, 10)}T12:00:00`)
   if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric' }).format(date)
+  return new Intl.DateTimeFormat(getStoredLocale() === 'en' ? 'en-US' : 'zh-CN', { month: 'long', day: 'numeric' }).format(date)
 }
 
 function formatDateRange(start?: string, end?: string) {
-  if (!start) return '时间待讨论'
+  if (!start) return t('时间待讨论')
   return `${formatDate(start)}${end && end !== start ? ` – ${formatDate(end)}` : ''}`
 }
 
 function formatMoney(value?: number, currency = 'CNY') {
-  if (typeof value !== 'number') return '待估算'
-  return new Intl.NumberFormat('zh-CN', {
+  if (typeof value !== 'number') return t('待估算')
+  return new Intl.NumberFormat(getStoredLocale() === 'en' ? 'en-US' : 'zh-CN', {
     style: 'currency',
     currency,
     maximumFractionDigits: 0,
@@ -59,14 +62,15 @@ function errorText(error: unknown) {
   if (error instanceof PoWError) return error.message
   if (error instanceof ApiError) {
     if (error.code === 'network_error' || error.code === 'request_timeout') {
-      return '服务暂时无法连接，请稍后重试。'
+      return t('服务暂时无法连接，请稍后重试。')
     }
     return error.message
   }
-  return '操作未完成，请稍后再试。'
+  return t('操作未完成，请稍后再试。')
 }
 
 function App() {
+  const { locale } = useLocale()
   const navigate = useNavigate()
   const location = useLocation()
   const [initialToken] = useState(() => sessionStorage.getItem(SESSION_KEY))
@@ -381,17 +385,17 @@ function App() {
           setPlanningError('')
           setPlanningErrorTripId(null)
           setTrips((current) => current.map((item) => item.id === trip.id ? trip : item))
-          setToast('这条消息已经保存，AI 暂时没有返回。请看一下最新进度，再决定下一步。')
+          setToast(t('这条消息已经保存，AI 暂时没有返回。请看一下最新进度，再决定下一步。'))
         } catch {
           if (!isCurrentPlanningContext()) return false
-          setPlanningError('这条消息已保存，但暂时无法刷新规划。重新载入页面可查看最新状态；不要再次发送同一句话。')
+          setPlanningError(t('这条消息已保存，但暂时无法刷新规划。重新载入页面可查看最新状态；不要再次发送同一句话。'))
           setPlanningErrorTripId(selectedTrip.id)
         }
         return true
       } else if (error instanceof ApiError && error.status === 409) {
         await refreshPlanning()
         if (!isCurrentPlanningContext()) return false
-        setToast('计划已更新，已载入最新修订。请检查后继续。')
+        setToast(t('计划已更新，已载入最新修订。请检查后继续。'))
         return false
       } else {
         setPlanningError(errorText(error))
@@ -421,7 +425,7 @@ function App() {
       } else if (error instanceof ApiError && error.status === 409) {
         await refreshPlanning()
         if (!isCurrentPlanningContext()) return
-        setToast('规划版本已变化，已刷新确认状态。')
+        setToast(t('规划版本已变化，已刷新确认状态。'))
       } else setPlanningError(errorText(error))
       if (!(error instanceof ApiError && error.status === 409)) setPlanningErrorTripId(selectedTrip.id)
     } finally {
@@ -438,7 +442,7 @@ function App() {
       if (!isCurrentPlanningContext()) return
       await refreshPlanning()
       if (!isCurrentPlanningContext()) return
-      setToast('V1 已发布。现在可以导出或查看计划。')
+      setToast(t('V1 已发布。现在可以导出或查看计划。'))
     } catch (error) {
       if (!isCurrentPlanningContext()) return
       if (expireIfUnauthorized(error)) {
@@ -446,11 +450,11 @@ function App() {
       } else if (error instanceof ApiError && error.status === 409) {
         await refreshPlanning()
         if (!isCurrentPlanningContext()) return
-        setToast('计划状态有变化，已刷新。确认内容后再试一次。')
+        setToast(t('计划状态有变化，已刷新。确认内容后再试一次。'))
       } else if (error instanceof ApiError && error.status === 422) {
         await refreshPlanning()
         if (!isCurrentPlanningContext()) return
-        setPlanningError('计划还未达到发布条件。请检查下方未解决事项和假设。')
+        setPlanningError(t('计划还未达到发布条件。请检查下方未解决事项和假设。'))
         setPlanningErrorTripId(selectedTrip.id)
       } else {
         setPlanningError(errorText(error))
@@ -461,7 +465,7 @@ function App() {
     }
   }
 
-  if (!authReady) return <div className="boot-screen" aria-label="正在恢复登录状态"><span className="loader" /></div>
+  if (!authReady) return <div className="boot-screen" aria-label={t("正在恢复登录状态")}><span className="loader" /></div>
 
   return (
     <>
@@ -470,19 +474,19 @@ function App() {
       ) : (
         <div className={`app-frame ${location.pathname === '/settings' ? 'settings-route' : ''} ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`} inert={creating}>
           <aside className="sidebar">
-            <button type="button" className="sidebar-toggle" aria-label={sidebarCollapsed ? '展开出行列表' : '收起出行列表'} aria-expanded={!sidebarCollapsed} onClick={() => setSidebarCollapsed((value) => !value)}>{sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}</button>
-            <Link to="/" className="brand" aria-label="Play Pair 首页">
+            <button type="button" className="sidebar-toggle" aria-label={sidebarCollapsed ? t('展开出行列表') : t('收起出行列表')} aria-expanded={!sidebarCollapsed} onClick={() => setSidebarCollapsed((value) => !value)}>{sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}</button>
+            <Link to="/" className="brand" aria-label={t("Play Pair 首页")}>
               <span className="brand-mark"><Compass size={19} strokeWidth={2.2} /></span>
               <span>Play Pair</span>
             </Link>
 
             <button className="new-trip-button" onClick={(event) => openCreateDialog(event.currentTarget)}>
               <Plus size={17} />
-              <span>创建群聊</span>
+              <span>{t("创建群聊")}</span>
             </button>
 
-            <div className="sidebar-section-label">我的群聊</div>
-            <nav className="trip-nav" aria-label="我的群聊">
+            <div className="sidebar-section-label">{t("我的群聊")}</div>
+            <nav className="trip-nav" aria-label={t("我的群聊")}>
               {trips.map((trip) => (
                 <Link
                   key={trip.id}
@@ -499,38 +503,41 @@ function App() {
             </nav>
             {hasMoreTrips && (
               <button className="quiet-link more-trips" disabled={listBusy} onClick={() => void loadMoreTrips()}>
-                {listBusy ? '载入中…' : '载入更早的出行'}
+                {listBusy ? t('载入中…') : t('载入更早的出行')}
               </button>
             )}
-            {listError && <p className="sidebar-error" role="alert">{listError}</p>}
+            {listError && <p className="sidebar-error" role="alert">{t(listError)}</p>}
             <div className="sidebar-spacer" />
 
-            <Link to="/settings" className={`settings-nav-link ${location.pathname === '/settings' ? 'active' : ''}`}><Settings2 size={16} />设置</Link>
-            {user.role === 'admin' && <Link to="/admin" className="admin-nav-link">管理控制台</Link>}
+            <Link to="/settings" className={`settings-nav-link ${location.pathname === '/settings' ? 'active' : ''}`}><Settings2 size={16} />{t("设置")}</Link>
+            {user.role === 'admin' && <Link to="/admin" className="admin-nav-link">{t("管理控制台")}</Link>}
             <div className="account-row">
               <span className="account-avatar">{user.email.slice(0, 1).toUpperCase()}</span>
               <span className="account-email">{user.email}</span>
-              <button className="icon-button subtle" aria-label="退出登录" title="退出登录" onClick={() => void logout()}>
+              <button className="icon-button subtle" aria-label={t("退出登录")} title={t("退出登录")} onClick={() => void logout()}>
                 <LogOut size={16} />
               </button>
             </div>
-            <div className="platform-line">{platform.isDesktop ? '桌面版' : '网页版'}</div>
+            <div className="platform-line">{platform.isDesktop ? t('桌面版') : t('网页版')}</div>
           </aside>
 
-          <main className="main-area">
+          <main className="main-area" lang={locale}>
             <header className="topbar">
               <div className="breadcrumb">
-                <span>{location.pathname === '/admin' ? '管理控制台' : location.pathname === '/settings' ? '设置' : '出行规划'}</span>
+                <span>{location.pathname === '/admin' ? t('管理控制台') : location.pathname === '/settings' ? t('设置') : t('出行规划')}</span>
                 {activeId && selectedTrip && <><span className="breadcrumb-slash">/</span><span className="breadcrumb-current">{selectedTrip.idea}</span></>}
               </div>
-              <div className="service-state">你的出行工作台</div>
+              <div className="topbar-tools">
+                <LanguageSelect />
+                <div className="service-state">{t("你的出行工作台")}</div>
+              </div>
             </header>
 
             <Routes>
               <Route path="/settings" element={<SettingsView user={user} onLogout={() => void logout()} />} />
               <Route path="/admin" element={user.role === 'admin'
                 ? <AdminConsole key={token} token={token} onUnauthorized={clearSession} onAIConfigChange={(enabled) => setAIDisabled(!enabled)} />
-                : <section className="home-view"><h1>没有管理员权限</h1><p>此页面仅对管理员开放。</p><Link className="text-action" to="/">返回我的出行</Link></section>} />
+                : <section className="home-view"><h1>{t("没有管理员权限")}</h1><p>{t("此页面仅对管理员开放。")}</p><Link className="text-action" to="/">{t("返回我的出行")}</Link></section>} />
               <Route path="/" element={(
                 <HomeView
                   email={user.email}
@@ -569,14 +576,14 @@ function App() {
           <section ref={createDialogRef} className="create-dialog" role="dialog" aria-modal="true" aria-busy={createBusy} aria-labelledby="create-title" aria-describedby="create-description">
             <div className="dialog-heading">
               <div>
-                <span className="eyebrow">开始一个计划</span>
-                <h2 id="create-title">创建群聊</h2>
+                <span className="eyebrow">{t("开始一个计划")}</span>
+                <h2 id="create-title">{t("创建群聊")}</h2>
               </div>
-              <button className="icon-button subtle" aria-label="关闭" disabled={createBusy} onClick={() => setCreating(false)}><X size={19} /></button>
+              <button className="icon-button subtle" aria-label={t("关闭")} disabled={createBusy} onClick={() => setCreating(false)}><X size={19} /></button>
             </div>
-            <p id="create-description" className="dialog-copy">创建出行讨论，和 AI 一起完善计划。</p>
+            <p id="create-description" className="dialog-copy">{t("创建出行讨论，和 AI 一起完善计划。")}</p>
             <form onSubmit={(event) => void createTrip(event)}>
-              <label className="field-label" htmlFor="trip-idea">群聊主题</label>
+              <label className="field-label" htmlFor="trip-idea">{t("群聊主题")}</label>
               <textarea
                 id="trip-idea"
                 autoFocus
@@ -585,14 +592,14 @@ function App() {
                 value={createIdea}
                 disabled={createBusy}
                 onChange={(event) => setCreateIdea(event.target.value)}
-                placeholder="例如：周末去杭州走走，大家一起商量时间和安排。"
+                placeholder={t("例如：周末去杭州走走，大家一起商量时间和安排。")}
               />
-              <div className="field-meta"><span>先从一个想法开始</span><span>{createIdea.length}/4000</span></div>
-              {createError && <p className="form-error" role="alert">{createError}</p>}
+              <div className="field-meta"><span>{t("先从一个想法开始")}</span><span>{createIdea.length}/4000</span></div>
+              {createError && <p className="form-error" role="alert">{t(createError)}</p>}
               <div className="dialog-actions">
-                <button type="button" className="button-secondary" disabled={createBusy} onClick={() => setCreating(false)}>取消</button>
+                <button type="button" className="button-secondary" disabled={createBusy} onClick={() => setCreating(false)}>{t("取消")}</button>
                 <button type="submit" className="button-primary" disabled={!createIdea.trim() || createBusy}>
-                  {createBusy ? '创建中…' : '创建群聊'} <ArrowRight size={16} />
+                  {createBusy ? t('创建中…') : t('创建群聊')} <ArrowRight size={16} />
                 </button>
               </div>
             </form>
@@ -600,7 +607,7 @@ function App() {
         </div>
       )}
 
-      {toast && <div className="toast" role="status"><CheckCircle2 size={17} />{toast}</div>}
+      {toast && <div className="toast" role="status"><CheckCircle2 size={17} />{t(toast)}</div>}
     </>
   )
 }
@@ -620,7 +627,7 @@ function AuthScreen({ onSignedIn, initialError }: { onSignedIn: (token: string, 
     if (mode === 'register') {
       const bytes = new TextEncoder().encode(password).length
       if (bytes < 12 || bytes > 72) {
-        setError('新密码长度需要为 12–72 个 UTF-8 字节。')
+        setError(t('新密码长度需要为 12–72 个 UTF-8 字节。'))
         return
       }
     }
@@ -636,7 +643,7 @@ function AuthScreen({ onSignedIn, initialError }: { onSignedIn: (token: string, 
       const session = await api.login({ email: email.trim(), password })
       await onSignedIn(session.token, session.user)
     } catch (cause) {
-      setError(registered ? `账号已创建，请直接登录。${errorText(cause)}` : cause instanceof ApiError && cause.status === 401 ? '邮箱或密码不正确。' : errorText(cause))
+      setError(registered ? `${t('账号已创建，请直接登录。')}${errorText(cause)}` : cause instanceof ApiError && cause.status === 401 ? t('邮箱或密码不正确。') : errorText(cause))
     } finally {
       setBusy(false)
     }
@@ -646,36 +653,37 @@ function AuthScreen({ onSignedIn, initialError }: { onSignedIn: (token: string, 
     <div className="auth-page">
       <div className="auth-visual">
         <div className="auth-brand"><span className="brand-mark"><Compass size={19} /></span><span>Play Pair</span></div>
-        <div className="auth-scene-copy"><span className="eyebrow">把想法，变成下一站</span><h2>好旅程，<br />从<span>一起</span>开始。</h2><p>从一句“我们去看看吧”，到一份真正属于大家的旅行计划。</p></div>
-        <div className="auth-scene-art" aria-hidden="true"><div className="auth-scene-sun" /><div className="auth-scene-hill auth-scene-hill-back" /><div className="auth-scene-hill auth-scene-hill-front" /><span className="auth-scene-pin auth-scene-pin-first" /><span className="auth-scene-pin auth-scene-pin-last" /><div className="auth-scene-card"><Compass size={19} /><span><strong>我们的下一站</strong><small>一起计划 · 一起出发</small></span></div></div>
-        <div className="auth-image-caption"><span>01 / 03</span><span>每一次出发，都值得期待</span></div>
+        <div className="auth-scene-copy"><span className="eyebrow">{t("把想法，变成下一站")}</span>{getStoredLocale() === 'en' ? <h2>Great trips<br />start <span>together</span>.</h2> : <h2>好旅程，<br />从<span>一起</span>开始。</h2>}<p>{t("从一句“我们去看看吧”，到一份真正属于大家的旅行计划。")}</p></div>
+        <div className="auth-scene-art" aria-hidden="true"><div className="auth-scene-sun" /><div className="auth-scene-hill auth-scene-hill-back" /><div className="auth-scene-hill auth-scene-hill-front" /><span className="auth-scene-pin auth-scene-pin-first" /><span className="auth-scene-pin auth-scene-pin-last" /><div className="auth-scene-card"><Compass size={19} /><span><strong>{t("我们的下一站")}</strong><small>{t("一起计划 · 一起出发")}</small></span></div></div>
+        <div className="auth-image-caption"><span>01 / 03</span><span>{t("每一次出发，都值得期待")}</span></div>
       </div>
       <div className="auth-panel">
+        <LanguageSelect className="auth-language-select" />
         <div className="auth-form-wrap">
           <div className="auth-mobile-brand"><span className="brand-mark"><Compass size={19} /></span><span>Play Pair</span></div>
-          <span className="eyebrow">AI 出行规划</span>
-          <h1>{mode === 'login' ? '欢迎回来。' : '创建一个账号。'}</h1>
-          <p className="auth-copy">把不完整的点子，一步步聊成可以出发的计划。</p>
+          <span className="eyebrow">{t("AI 出行规划")}</span>
+          <h1>{mode === 'login' ? t('欢迎回来。') : t('创建一个账号。')}</h1>
+          <p className="auth-copy">{t("把不完整的点子，一步步聊成可以出发的计划。")}</p>
           <form className="auth-form" onSubmit={(event) => void submit(event)}>
-            <label className="field-label" htmlFor="email">邮箱</label>
+            <label className="field-label" htmlFor="email">{t("邮箱")}</label>
             <input disabled={busy} id="email" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} />
-            <label className="field-label" htmlFor="password">密码</label>
+            <label className="field-label" htmlFor="password">{t("密码")}</label>
             <input disabled={busy} id="password" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required value={password} onChange={(event) => setPassword(event.target.value)} />
-            {mode === 'register' && <p className="field-hint">注册密码需要 12–72 个 UTF-8 字节。</p>}
-            {mode === 'register' && <><label className="field-label" htmlFor="registration-code">注册码</label><input id="registration-code" autoComplete="off" maxLength={256} required value={registrationCode} disabled={busy} onChange={(event) => setRegistrationCode(event.target.value)} /><p className="field-hint">使用管理员提供的一次性注册码创建账号。</p></>}
-            {proofAction.solving && <div className="proof-progress" role="status"><span className="loader" />安全校验进行中，页面仍可操作。<button type="button" className="quiet-link" onClick={proofAction.cancel}>取消校验</button></div>}
-            {error && <p className="form-error" role="alert">{error}</p>}
+            {mode === 'register' && <p className="field-hint">{t("注册密码需要 12–72 个 UTF-8 字节。")}</p>}
+            {mode === 'register' && <><label className="field-label" htmlFor="registration-code">{t("注册码")}</label><input id="registration-code" autoComplete="off" maxLength={256} required value={registrationCode} disabled={busy} onChange={(event) => setRegistrationCode(event.target.value)} /><p className="field-hint">{t("使用管理员提供的一次性注册码创建账号。")}</p></>}
+            {proofAction.solving && <div className="proof-progress" role="status"><span className="loader" />{t("安全校验进行中，页面仍可操作。")}<button type="button" className="quiet-link" onClick={proofAction.cancel}>{t("取消校验")}</button></div>}
+            {error && <p className="form-error" role="alert">{t(error)}</p>}
             <button className="button-primary auth-submit" type="submit" disabled={busy}>
-              {busy ? '请稍等…' : mode === 'login' ? '登录' : '注册并开始'} <ArrowRight size={16} />
+              {busy ? t('请稍等…') : mode === 'login' ? t('登录') : t('注册并开始')} <ArrowRight size={16} />
             </button>
           </form>
           <p className="auth-switch">
-            {mode === 'login' ? '还没有账号？' : '已经有账号？'}
+            {mode === 'login' ? t('还没有账号？') : t('已经有账号？')}
             <button disabled={busy} type="button" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError('') }}>
-              {mode === 'login' ? '注册' : '返回登录'}
+              {mode === 'login' ? t('注册') : t('返回登录')}
             </button>
           </p>
-          <p className="session-note">登录令牌只保存在当前浏览器会话中，不保存密码。</p>
+          <p className="session-note">{t("登录令牌只保存在当前浏览器会话中，不保存密码。")}</p>
         </div>
       </div>
     </div>
@@ -703,45 +711,45 @@ function HomeView({
       <div className="home-intro">
         <div className="home-intro-content">
           <span className="eyebrow">A LITTLE IDEA, A NEW JOURNEY</span>
-          <h1>下一站，去哪里？</h1>
-          <p>从一句出行想法开始，把目的地、时间和预算慢慢聊成计划。</p>
+          <h1>{t("下一站，去哪里？")}</h1>
+          <p>{t("从一句出行想法开始，把目的地、时间和预算慢慢聊成计划。")}</p>
           <form className="home-idea-form" onSubmit={(event) => { event.preventDefault(); onCreate(event.currentTarget.querySelector('button')!, idea.trim() || undefined) }}>
-            <input aria-label="旅行想法" value={idea} onChange={(event) => setIdea(event.target.value)} maxLength={4000} placeholder="想去哪里 / 玩几天 / 预算多少，告诉我你的想法" />
-            <button type="submit" aria-label="开始规划"><ArrowRight size={18} /></button>
+            <input aria-label={t("旅行想法")} value={idea} onChange={(event) => setIdea(event.target.value)} maxLength={4000} placeholder={t("想去哪里 / 玩几天 / 预算多少，告诉我你的想法")} />
+            <button type="submit" aria-label={t("开始规划")}><ArrowRight size={18} /></button>
           </form>
-          <div className="home-inspiration" aria-label="出行灵感">
-            {['周末出逃', '城市漫游', '人文探索', '山海之间'].map((hint) => <button type="button" key={hint} onClick={() => setIdea(hint)}>{hint}</button>)}
+          <div className="home-inspiration" aria-label={t("出行灵感")}>
+            {['周末出逃', '城市漫游', '人文探索', '山海之间'].map((hint) => <button type="button" key={hint} onClick={() => setIdea(t(hint))}>{t(hint)}</button>)}
           </div>
         </div>
       </div>
-      <p className="home-private-note">{email} 的出行空间</p>
+      <p className="home-private-note">{getStoredLocale() === 'en' ? `${email}'s trip space` : `${email} 的出行空间`}</p>
 
       {trips.length === 0 ? (
         <div className="empty-overview">
           <div className="empty-copy">
             <span className="empty-icon"><Sparkles size={20} /></span>
-            <span className="eyebrow">从一句话开始</span>
-            <h2>周末想去哪？</h2>
-            <p>把目的地、时间或一点模糊的念头写下来。后面可以慢慢补齐。</p>
-            <button className="text-action" onClick={(event) => onCreate(event.currentTarget)}>写下第一个点子 <ArrowRight size={16} /></button>
+            <span className="eyebrow">{t("从一句话开始")}</span>
+            <h2>{t("周末想去哪？")}</h2>
+            <p>{t("把目的地、时间或一点模糊的念头写下来。后面可以慢慢补齐。")}</p>
+            <button className="text-action" onClick={(event) => onCreate(event.currentTarget)}>{t("写下第一个点子 ")}<ArrowRight size={16} /></button>
           </div>
           <div className="empty-image">
-            <img src="/assets/friends-outdoors.jpg" alt="朋友们在户外分享周末时光" />
-            <span>氛围示意 · 非具体目的地</span>
+            <img src="/assets/friends-outdoors.jpg" alt={t("朋友们在户外分享周末时光")} />
+            <span>{t("氛围示意 · 非具体目的地")}</span>
           </div>
         </div>
       ) : (
         <div className="trip-overview-section">
           <div className="section-heading">
-            <div><h2>最近的群聊</h2><span>{trips.length} 个群聊</span></div>
-            <button className="quiet-link" onClick={onRefresh} disabled={busy}>{busy ? '刷新中…' : '刷新列表'}</button>
+            <div><h2>{t("最近的群聊")}</h2><span>{trips.length} {t("个群聊")}</span></div>
+            <button className="quiet-link" onClick={onRefresh} disabled={busy}>{busy ? t('刷新中…') : t('刷新列表')}</button>
           </div>
           <div className="trip-list">
             {trips.map((trip, index) => (
               <button className="trip-row" key={trip.id} onClick={() => onOpen(trip)}>
                 <span className={`trip-row-icon tint-${index % 4}`}><Compass size={18} /></span>
-                <span className="trip-row-main"><strong>{trip.idea}</strong><small>修订 {trip.revision} · 更新于 {formatDate(trip.updated_at)}</small></span>
-                <span className="trip-row-state">继续规划</span>
+                <span className="trip-row-main"><strong>{trip.idea}</strong><small>{t("修订 ")}{trip.revision} {t(" · 更新于 ")}{formatDate(trip.updated_at)}</small></span>
+                <span className="trip-row-state">{t("继续规划")}</span>
                 <ArrowRight className="trip-row-arrow" size={17} />
               </button>
             ))}
@@ -823,74 +831,74 @@ function TripView({
 
   async function exportPlan() {
     if (!planning?.published) return
-    const content = renderPlanMarkdown(planning.published.plan)
-    const safeTitle = (planning.published.plan.title || 'Play Pair-出行计划').replace(/[\\/:*?"<>|]/g, '-').slice(0, 60)
+      const content = renderPlanMarkdown(planning.published.plan)
+    const safeTitle = (planning.published.plan.title || t('Play Pair-出行计划')).replace(/[\\/:*?"<>|]/g, '-').slice(0, 60)
     try {
       const saved = await saveTextFile(`${safeTitle}.md`, content)
-      if (saved) onToast('计划已导出。')
+      if (saved) onToast(t('计划已导出。'))
     } catch (error) {
-      onToast(error instanceof Error ? error.message : '文件没有保存成功，请重试。')
+      onToast(error instanceof Error ? error.message : t('文件没有保存成功，请重试。'))
     }
   }
 
-  if (loading && !planning) return <div className="route-loading"><span className="loader" /><span>正在载入这次出行…</span></div>
-  if (error && !planning) return <div className="route-error"><TriangleAlert size={20} /><p>{error}</p><button className="button-secondary" onClick={onRefresh}>重新载入</button></div>
-  if (!trip || !planning) return <div className="route-loading">正在载入…</div>
+  if (loading && !planning) return <div className="route-loading"><span className="loader" /><span>{t("正在载入这次出行…")}</span></div>
+  if (error && !planning) return <div className="route-error"><TriangleAlert size={20} /><p>{t(error)}</p><button className="button-secondary" onClick={onRefresh}>{t("重新载入")}</button></div>
+  if (!trip || !planning) return <div className="route-loading">{t("正在载入…")}</div>
 
   return (
     <section className={`trip-view ${tab === 'discussion' ? 'discussion-active' : ''}`}>
       <div className="trip-title-block">
         <div className="trip-title-copy">
-          <Link className="back-link" to="/"><ArrowLeft size={15} />全部出行</Link>
+          <Link className="back-link" to="/"><ArrowLeft size={15} />{t("全部出行")}</Link>
           <h1>{planning.published?.plan.title || trip.idea}</h1>
-          <div className="trip-subline"><span>修订 {planning.revision}</span><span className="dot-separator">·</span><span>{planning.published ? 'V1 已发布，只读' : '点子规划中'}</span></div>
+          <div className="trip-subline"><span>{t("修订 ")}{planning.revision}</span><span className="dot-separator">·</span><span>{planning.published ? t('V1 已发布，只读') : t('点子规划中')}</span></div>
         </div>
       </div>
 
-      {error && <div className="inline-error" role="alert"><TriangleAlert size={17} /><span>{error}</span><button className="inline-retry" onClick={onRefresh}>刷新状态</button></div>}
+      {error && <div className="inline-error" role="alert"><TriangleAlert size={17} /><span>{t(error)}</span><button className="inline-retry" onClick={onRefresh}>{t("刷新状态")}</button></div>}
 
       <div className="workspace-toolbar">
-        <div className="workspace-tabs" role="tablist" aria-label="出行工作区">
-          <button id="discussion-tab" type="button" role="tab" aria-controls="discussion-panel" aria-selected={tab === 'discussion'} tabIndex={tab === 'discussion' ? 0 : -1} className={tab === 'discussion' ? 'selected' : ''} onClick={() => setTab('discussion')} onKeyDown={handleWorkspaceTabKeyDown}><MessageCircle size={16} />讨论</button>
-          <button id="plan-tab" type="button" role="tab" aria-controls="plan-panel" aria-selected={tab === 'plan'} tabIndex={tab === 'plan' ? 0 : -1} className={tab === 'plan' ? 'selected' : ''} onClick={() => setTab('plan')} onKeyDown={handleWorkspaceTabKeyDown}><FileText size={16} />计划 <span className={`tab-count ${problems.length ? 'warning' : ''}`}>{planning.published ? 'V1' : problems.length || '草稿'}</span></button>
+        <div className="workspace-tabs" role="tablist" aria-label={t("出行工作区")}>
+          <button id="discussion-tab" type="button" role="tab" aria-controls="discussion-panel" aria-selected={tab === 'discussion'} tabIndex={tab === 'discussion' ? 0 : -1} className={tab === 'discussion' ? 'selected' : ''} onClick={() => setTab('discussion')} onKeyDown={handleWorkspaceTabKeyDown}><MessageCircle size={16} />{t("讨论")}</button>
+          <button id="plan-tab" type="button" role="tab" aria-controls="plan-panel" aria-selected={tab === 'plan'} tabIndex={tab === 'plan' ? 0 : -1} className={tab === 'plan' ? 'selected' : ''} onClick={() => setTab('plan')} onKeyDown={handleWorkspaceTabKeyDown}><FileText size={16} />{t("计划 ")}<span className={`tab-count ${problems.length ? 'warning' : ''}`}>{planning.published ? 'V1' : problems.length || t('草稿')}</span></button>
         </div>
-        {planning.published && <button className="export-button" onClick={() => void exportPlan()}><ArrowDownToLine size={16} />导出</button>}
+        {planning.published && <button className="export-button" onClick={() => void exportPlan()}><ArrowDownToLine size={16} />{t("导出")}</button>}
       </div>
 
       <div className="workspace-panel" id="discussion-panel" role="tabpanel" aria-labelledby="discussion-tab" tabIndex={0} hidden={tab !== 'discussion'}>
         <div className="discussion-layout">
           <div className="discussion-column">
-            <div className="discussion-head"><div><span className="discussion-kicker">群聊 · 出行规划</span><h2>{trip.idea}</h2><p>你和 Play Pair 助手一起，把想法聊成可执行的行程。</p></div><span className="discussion-status"><i />进行中</span></div>
-            <div className="idea-origin"><span className="idea-label">群聊主题</span><p>{trip.idea}</p><small>创建于 {formatDate(trip.created_at)} · 当前为你与 AI 的出行讨论</small></div>
+            <div className="discussion-head"><div><span className="discussion-kicker">{t("群聊 · 出行规划")}</span><h2>{trip.idea}</h2><p>{t("你和 Play Pair 助手一起，把想法聊成可执行的行程。")}</p></div><span className="discussion-status"><i />{t("进行中")}</span></div>
+            <div className="idea-origin"><span className="idea-label">{t("群聊主题")}</span><p>{trip.idea}</p><small>{t("创建于 ")}{formatDate(trip.created_at)}{t(" · 当前为你与 AI 的出行讨论")}</small></div>
             <div className="conversation" aria-live="polite">
               {planning.messages.length === 0 ? (
-                <div className="conversation-start"><span className="assistant-avatar"><Sparkles size={17} /></span><div><strong>计划从点子开始</strong><p>告诉我时间、同行的人、预算或担心的事。还没确定的部分，也可以先留空。</p></div></div>
+                <div className="conversation-start"><span className="assistant-avatar"><Sparkles size={17} /></span><div><strong>{t("计划从点子开始")}</strong><p>{t("告诉我时间、同行的人、预算或担心的事。还没确定的部分，也可以先留空。")}</p></div></div>
               ) : planning.messages.map((item, index) => (
                 <article className={`message ${item.role}`} key={`${planning.revision}-${index}`}>
                   {item.role === 'assistant' && <span className="assistant-avatar"><Sparkles size={15} /></span>}
-                  <div className="message-body"><div className="message-role">{item.role === 'assistant' ? 'Play Pair' : '你'}</div><p>{item.content}</p></div>
+                  <div className="message-body"><div className="message-role">{item.role === 'assistant' ? 'Play Pair' : t('你')}</div><p>{item.content}</p></div>
                 </article>
               ))}
-              {loading && !solving && <div className="thinking-row"><span className="typing-dots"><i /><i /><i /></span><span>正在整理这次出行…</span></div>}
+              {loading && !solving && <div className="thinking-row"><span className="typing-dots"><i /><i /><i /></span><span>{t("正在整理这次出行…")}</span></div>}
             </div>
-            {aiDisabled && !planning.published && <p className="proof-progress" role="status">AI 讨论已暂停。你仍可查看计划和确认假设；恢复后可再次发送。</p>}
-            {solving && <div className="proof-progress" role="status"><span className="loader" />安全校验进行中，页面仍可操作。<button type="button" className="quiet-link" onClick={onCancelProof}>取消校验</button></div>}
-            {planning.published && <div className="published-banner"><CheckCircle2 size={17} /><span>V1 已发布，当前计划已锁定为只读。</span><button onClick={() => setTab('plan')}>查看计划</button></div>}
+            {aiDisabled && !planning.published && <p className="proof-progress" role="status">{t("AI 讨论已暂停。你仍可查看计划和确认假设；恢复后可再次发送。")}</p>}
+            {solving && <div className="proof-progress" role="status"><span className="loader" />{t("安全校验进行中，页面仍可操作。")}<button type="button" className="quiet-link" onClick={onCancelProof}>{t("取消校验")}</button></div>}
+            {planning.published && <div className="published-banner"><CheckCircle2 size={17} /><span>{t("V1 已发布，当前计划已锁定为只读。")}</span><button onClick={() => setTab('plan')}>{t("查看计划")}</button></div>}
             {!planning.published && (
               <form className="composer" onSubmit={(event) => { event.preventDefault(); void submitMessage() }}>
-                <label className="sr-only" htmlFor="message">继续讨论群聊</label>
-                <textarea id="message" rows={3} maxLength={4000} value={message} onChange={(event) => setMessage(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); void submitMessage() } }} placeholder="在群聊里补充想法…" />
-                <div className="composer-foot"><span>Enter 发送 · Shift + Enter 换行</span><button type="submit" className="send-button" aria-label="发送消息" disabled={!message.trim() || loading}><Send size={17} /></button></div>
+                <label className="sr-only" htmlFor="message">{t("继续讨论群聊")}</label>
+                <textarea id="message" rows={3} maxLength={4000} value={message} onChange={(event) => setMessage(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); void submitMessage() } }} placeholder={t("在群聊里补充想法…")} />
+                <div className="composer-foot"><span>{t("Enter 发送 · Shift + Enter 换行")}</span><button type="submit" className="send-button" aria-label={t("发送消息")} disabled={!message.trim() || loading}><Send size={17} /></button></div>
               </form>
             )}
           </div>
-          <TripTools key={trip.id} draft={draft} published={Boolean(planning.published)} problems={problems} summary={{ destination: draft?.destinations.join('、') || '待讨论', date: formatDateRange(draft?.start_date, draft?.end_date), budget: draft?.budget ? formatMoney(draft.budget.total_minor, draft.budget.currency) : '待估算' }} onOpenPlan={() => setTab('plan')} onSuggestPlace={() => { setMessage('我想添加一个地点：'); document.getElementById('message')?.focus() }} />
+          <TripTools key={trip.id} draft={draft} published={Boolean(planning.published)} problems={problems} summary={{ destination: draft?.destinations.join(getStoredLocale() === 'en' ? ', ' : '、') || t('待讨论'), date: formatDateRange(draft?.start_date, draft?.end_date), budget: draft?.budget ? formatMoney(draft.budget.total_minor, draft.budget.currency) : t('待估算') }} onOpenPlan={() => setTab('plan')} onSuggestPlace={() => { setMessage(t('我想添加一个地点：')); document.getElementById('message')?.focus() }} />
         </div>
       </div>
       <div className="workspace-panel" id="plan-panel" role="tabpanel" aria-labelledby="plan-tab" tabIndex={0} hidden={tab !== 'plan'}>
         <div className="plan-page">
-          <div className="plan-page-head"><div><span className="eyebrow">{planning.published ? `V${planning.published.number} · 已发布` : '当前草稿'}</span><h2>{draft?.title || '行程计划'}</h2><p>{draft ? [draft.destinations.join('、') || '目的地待讨论', formatDateRange(draft.start_date, draft.end_date), draft.timezone].filter(Boolean).join(' · ') : '先在讨论里聊出大致方向。'}{planning.published ? ` · 发布于 ${formatDate(planning.published.published_at)}` : ''}</p></div>{planning.published && <span className="readonly-tag"><CheckCircle2 size={15} />只读计划</span>}</div>
-          {!draft ? <div className="plan-empty"><FileText size={22} /><p>AI 还没有形成计划草稿。</p><button className="text-action" onClick={() => setTab('discussion')}>回到讨论 <ArrowRight size={15} /></button></div> : (
+          <div className="plan-page-head"><div><span className="eyebrow">{planning.published ? t(`V${planning.published.number} · 已发布`) : t('当前草稿')}</span><h2>{draft?.title || t('行程计划')}</h2><p>{draft ? [draft.destinations.join(getStoredLocale() === 'en' ? ', ' : '、') || t('目的地待讨论'), formatDateRange(draft.start_date, draft.end_date), draft.timezone].filter(Boolean).join(' · ') : t('先在讨论里聊出大致方向。')}{planning.published ? t(` · 发布于 ${formatDate(planning.published.published_at)}`) : ''}</p></div>{planning.published && <span className="readonly-tag"><CheckCircle2 size={15} />{t("只读计划")}</span>}</div>
+          {!draft ? <div className="plan-empty"><FileText size={22} /><p>{t("AI 还没有形成计划草稿。")}</p><button className="text-action" onClick={() => setTab('discussion')}>{t("回到讨论 ")}<ArrowRight size={15} /></button></div> : (
             <PlanDetail
               draft={draft}
               problems={planning.published ? [] : problems}
@@ -948,12 +956,12 @@ function PlanDetail({
     <div className="plan-detail">
       {problems.length > 0 && (
         <section className="plan-section problems-section">
-          <div className="plan-section-title"><span className="section-symbol danger"><TriangleAlert size={16} /></span><div><h3>还需要补充</h3><p>这些事项处理后才能发布 V1。</p></div></div>
+          <div className="plan-section-title"><span className="section-symbol danger"><TriangleAlert size={16} /></span><div><h3>{t("还需要补充")}</h3><p>{t("这些事项处理后才能发布 V1。")}</p></div></div>
           <ul className="problem-list">{problems.map((problem, index) => <li key={`${index}-${problem}`}>{problem}</li>)}</ul>
         </section>
       )}
       <section className="plan-section">
-        <div className="plan-section-title"><span className="section-symbol blue"><Compass size={16} /></span><div><h3>行程安排</h3><p>{draft.timezone || '时区待确定'}{typeof draft.participants === 'number' ? ` · ${draft.participants} 人` : ''}</p></div></div>
+        <div className="plan-section-title"><span className="section-symbol blue"><Compass size={16} /></span><div><h3>{t("行程安排")}</h3><p>{draft.timezone || t('时区待确定')}{typeof draft.participants === 'number' ? ` · ${draft.participants} 人` : ''}</p></div></div>
         {(draft.activities?.length ?? 0) > 0 ? (
           <div className="activity-list">
             {draft.activities?.map((activity, index) => (
@@ -964,25 +972,25 @@ function PlanDetail({
               </article>
             ))}
           </div>
-        ) : <p className="muted-copy">每日安排还没有补齐。</p>}
-        {draft.lodging_needed === true && <div className="stay-summary"><strong>住宿安排</strong>{draft.lodging.length ? draft.lodging.map((stay) => <span key={`${stay.place}-${stay.check_in}`}>{stay.place} · {formatDate(stay.check_in)} – {formatDate(stay.check_out)}</span>) : <span>地点待确定</span>}</div>}
+        ) : <p className="muted-copy">{t("每日安排还没有补齐。")}</p>}
+        {draft.lodging_needed === true && <div className="stay-summary"><strong>{t("住宿安排")}</strong>{draft.lodging.length ? draft.lodging.map((stay) => <span key={`${stay.place}-${stay.check_in}`}>{stay.place} · {formatDate(stay.check_in)} – {formatDate(stay.check_out)}</span>) : <span>{t("地点待确定")}</span>}</div>}
       </section>
 
       <div className="plan-two-col">
         <section className="plan-section">
-          <div className="plan-section-title"><span className="section-symbol green"><FileText size={16} /></span><div><h3>预算</h3><p>{draft.budget?.currency || '币种待确认'}</p></div></div>
+          <div className="plan-section-title"><span className="section-symbol green"><FileText size={16} /></span><div><h3>{t("预算")}</h3><p>{draft.budget?.currency || t('币种待确认')}</p></div></div>
           <strong className="budget-total">{formatMoney(draft.budget?.total_minor, draft.budget?.currency)}</strong>
           {draft.budget?.items?.map((item, index) => <div className="budget-item" key={`${item.label}-${index}`}><span>{item.label}</span><span>{formatMoney(item.amount_minor, draft.budget?.currency)}</span></div>)}
         </section>
         <section className="plan-section">
-          <div className="plan-section-title"><span className="section-symbol lavender"><CircleHelp size={16} /></span><div><h3>尚未确定</h3><p>出发前需要确认的信息</p></div></div>
-          {additionalUnresolved.length > 0 ? <ul className="plain-list">{additionalUnresolved.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}</ul> : <p className="muted-copy">目前没有额外未解决事项。</p>}
+          <div className="plan-section-title"><span className="section-symbol lavender"><CircleHelp size={16} /></span><div><h3>{t("尚未确定")}</h3><p>{t("出发前需要确认的信息")}</p></div></div>
+          {additionalUnresolved.length > 0 ? <ul className="plain-list">{additionalUnresolved.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}</ul> : <p className="muted-copy">{t("目前没有额外未解决事项。")}</p>}
         </section>
       </div>
 
       {(draft.assumptions?.length ?? 0) > 0 && (
         <section className="plan-section assumptions-section">
-          <div className="plan-section-title"><span className="section-symbol amber"><CircleHelp size={16} /></span><div><h3>需要你确认的假设</h3><p>{readOnly ? '已随 V1 发布' : '确认后才能发布计划'}</p></div></div>
+          <div className="plan-section-title"><span className="section-symbol amber"><CircleHelp size={16} /></span><div><h3>{t("需要你确认的假设")}</h3><p>{readOnly ? t('已随 V1 发布') : t('确认后才能发布计划')}</p></div></div>
           <div className="assumptions-list">{draft.assumptions?.map((item) => (
             <label className={`assumption-row ${confirmed.has(item.id) || readOnly ? 'checked' : ''}`} key={item.id}>
               <input type="checkbox" checked={readOnly || confirmed.has(item.id)} disabled={readOnly || busy} onChange={() => toggleAssumption(item.id)} />
@@ -992,26 +1000,26 @@ function PlanDetail({
         </section>
       )}
 
-      {pendingFacts.length > 0 && <section className="plan-section pending-facts-section"><div className="plan-section-title"><span className="section-symbol amber"><TriangleAlert size={16} /></span><div><h3>需要核实</h3><p>出发前复核价格、营业时间等信息</p></div></div><div className="fact-list">{pendingFacts.map((fact, index) => <div className="fact-row" key={`${index}-${fact.claim}`}><span><TriangleAlert size={15} /></span><div><strong>{fact.claim}</strong>{fact.note && <p>{fact.note}</p>}{fact.source_urls?.map((url) => <a href={url} target="_blank" rel="noreferrer" key={url}>{url}</a>)}</div><small>待核实</small></div>)}</div></section>}
+      {pendingFacts.length > 0 && <section className="plan-section pending-facts-section"><div className="plan-section-title"><span className="section-symbol amber"><TriangleAlert size={16} /></span><div><h3>{t("需要核实")}</h3><p>{t("出发前复核价格、营业时间等信息")}</p></div></div><div className="fact-list">{pendingFacts.map((fact, index) => <div className="fact-row" key={`${index}-${fact.claim}`}><span><TriangleAlert size={15} /></span><div><strong>{fact.claim}</strong>{fact.note && <p>{fact.note}</p>}{fact.source_urls?.map((url) => <a href={url} target="_blank" rel="noreferrer" key={url}>{url}</a>)}</div><small>{t("待核实")}</small></div>)}</div></section>}
 
       {moreDetailsCount > 0 && (
         <details className="more-plan-details">
-          <summary>更多计划详情 <span>{moreDetailsCount}</span></summary>
+          <summary>{t("更多计划详情 ")}<span>{moreDetailsCount}</span></summary>
           <div className="more-plan-content">
-            {draft.constraints && <section className="plan-section"><div className="plan-section-title"><span className="section-symbol blue"><Check size={16} /></span><div><h3>硬性边界</h3><p>不可被偏好或推荐结果覆盖的条件</p></div></div><div className="constraint-list"><MetaRow label="最早日期" value={draft.constraints.earliest_date || '未设置'} /><MetaRow label="最晚日期" value={draft.constraints.latest_date || '未设置'} /><MetaRow label="预算上限" value={draft.constraints.max_budget_minor === null ? '未设置' : formatMoney(draft.constraints.max_budget_minor, draft.budget.currency)} /><MetaRow label="必须包含" value={draft.constraints.required_destinations.join('、') || '未设置'} /></div></section>}
+            {draft.constraints && <section className="plan-section"><div className="plan-section-title"><span className="section-symbol blue"><Check size={16} /></span><div><h3>{t("硬性边界")}</h3><p>{t("不可被偏好或推荐结果覆盖的条件")}</p></div></div><div className="constraint-list"><MetaRow label={t("最早日期")} value={draft.constraints.earliest_date || t('未设置')} /><MetaRow label={t("最晚日期")} value={draft.constraints.latest_date || t('未设置')} /><MetaRow label={t("预算上限")} value={draft.constraints.max_budget_minor === null ? t('未设置') : formatMoney(draft.constraints.max_budget_minor, draft.budget.currency)} /><MetaRow label={t("必须包含")} value={draft.constraints.required_destinations.join(getStoredLocale() === 'en' ? ', ' : '、') || t('未设置')} /></div></section>}
 
-            {draft.requirements.length > 0 && <section className="plan-section"><div className="plan-section-title"><span className="section-symbol green"><Check size={16} /></span><div><h3>已记录的需要</h3><p>本次讨论中的要求</p></div></div><ul className="plain-list">{draft.requirements.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}</ul></section>}
+            {draft.requirements.length > 0 && <section className="plan-section"><div className="plan-section-title"><span className="section-symbol green"><Check size={16} /></span><div><h3>{t("已记录的需要")}</h3><p>{t("本次讨论中的要求")}</p></div></div><ul className="plain-list">{draft.requirements.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}</ul></section>}
 
-            {verifiedFacts.length > 0 && <section className="plan-section"><div className="plan-section-title"><span className="section-symbol blue"><Sparkles size={16} /></span><div><h3>信息依据</h3><p>搜索结果可能随时间变化</p></div></div><div className="fact-list">{verifiedFacts.map((fact, index) => <div className="fact-row" key={`${index}-${fact.claim}`}><span><CheckCircle2 size={15} /></span><div><strong>{fact.claim}</strong>{fact.note && <p>{fact.note}</p>}{fact.source_urls?.map((url) => <a href={url} target="_blank" rel="noreferrer" key={url}>{url}</a>)}</div><small>有来源</small></div>)}</div></section>}
+            {verifiedFacts.length > 0 && <section className="plan-section"><div className="plan-section-title"><span className="section-symbol blue"><Sparkles size={16} /></span><div><h3>{t("信息依据")}</h3><p>{t("搜索结果可能随时间变化")}</p></div></div><div className="fact-list">{verifiedFacts.map((fact, index) => <div className="fact-row" key={`${index}-${fact.claim}`}><span><CheckCircle2 size={15} /></span><div><strong>{fact.claim}</strong>{fact.note && <p>{fact.note}</p>}{fact.source_urls?.map((url) => <a href={url} target="_blank" rel="noreferrer" key={url}>{url}</a>)}</div><small>{t("有来源")}</small></div>)}</div></section>}
 
-            {(draft.sources?.length ?? 0) > 0 && <section className="plan-section"><div className="plan-section-title"><span className="section-symbol blue"><FileText size={16} /></span><div><h3>参考来源</h3><p>{draft.sources.length} 条资料</p></div></div><div>{draft.sources.map((source, index) => <article className="source-row" key={`${index}-${source.url}`}><a href={source.url} target="_blank" rel="noreferrer">{source.title || source.url}</a><p>{source.excerpt}</p><small>检索于 {source.retrieved_at}</small></article>)}</div></section>}
+            {(draft.sources?.length ?? 0) > 0 && <section className="plan-section"><div className="plan-section-title"><span className="section-symbol blue"><FileText size={16} /></span><div><h3>{t("参考来源")}</h3><p>{draft.sources.length} {t(" 条资料")}</p></div></div><div>{draft.sources.map((source, index) => <article className="source-row" key={`${index}-${source.url}`}><a href={source.url} target="_blank" rel="noreferrer">{source.title || source.url}</a><p>{source.excerpt}</p><small>{t("检索于 ")}{source.retrieved_at}</small></article>)}</div></section>}
           </div>
         </details>
       )}
 
       <div className="publish-row">
-        <div className="publish-copy">{readOnly ? <><CheckCircle2 size={16} /><span>这是已发布的只读 V1。</span></> : problems.length ? <><TriangleAlert size={16} /><span>完成上方事项后可发布。</span></> : !allConfirmed(assumptionIds, confirmed) ? <><CircleHelp size={16} /><span>确认全部假设后可发布。</span></> : <><CheckCircle2 size={16} /><span>计划可以发布为 V1。</span></>}</div>
-        {!readOnly && <button className="button-primary" disabled={!canPublish || busy} onClick={onPublish}>{busy ? '保存中…' : '发布 V1'} <ArrowRight size={16} /></button>}
+        <div className="publish-copy">{readOnly ? <><CheckCircle2 size={16} /><span>{t("这是已发布的只读 V1。")}</span></> : problems.length ? <><TriangleAlert size={16} /><span>{t("完成上方事项后可发布。")}</span></> : !allConfirmed(assumptionIds, confirmed) ? <><CircleHelp size={16} /><span>{t("确认全部假设后可发布。")}</span></> : <><CheckCircle2 size={16} /><span>{t("计划可以发布为 V1。")}</span></>}</div>
+        {!readOnly && <button className="button-primary" disabled={!canPublish || busy} onClick={onPublish}>{busy ? t('保存中…') : t('发布 V1')} <ArrowRight size={16} /></button>}
       </div>
     </div>
   )
@@ -1023,11 +1031,13 @@ function allConfirmed(ids: string[], confirmed: Set<string>) {
 
 function formatClock(value: string, timeZone?: string) {
   const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value.slice(11, 16) || '时间待确认'
+  if (Number.isNaN(date.getTime())) return value.slice(11, 16) || t('时间待确认')
   try {
-    return new Intl.DateTimeFormat('zh-CN', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date)
+    const timeOptions = { timeZone, hour: '2-digit', minute: '2-digit' } as const
+    return new Intl.DateTimeFormat(getStoredLocale() === 'en' ? 'en-US' : 'zh-CN', getStoredLocale() === 'en' ? timeOptions : { ...timeOptions, hourCycle: 'h23' }).format(date)
   } catch {
-    return new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date)
+    const timeOptions = { hour: '2-digit', minute: '2-digit' } as const
+    return new Intl.DateTimeFormat(getStoredLocale() === 'en' ? 'en-US' : 'zh-CN', getStoredLocale() === 'en' ? timeOptions : { ...timeOptions, hourCycle: 'h23' }).format(date)
   }
 }
 
@@ -1035,7 +1045,7 @@ function formatDateInTimezone(value: string, timeZone?: string) {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return formatDate(value)
   try {
-    return new Intl.DateTimeFormat('zh-CN', { timeZone, month: 'long', day: 'numeric' }).format(date)
+    return new Intl.DateTimeFormat(getStoredLocale() === 'en' ? 'en-US' : 'zh-CN', { timeZone, month: 'long', day: 'numeric' }).format(date)
   } catch {
     return formatDate(value)
   }
@@ -1048,15 +1058,28 @@ function formatActivityDateRange(start: string, end: string, timeZone?: string) 
 }
 
 function renderPlanMarkdown(plan: PlanDraft) {
-  const lines = [`# ${plan.title || '出行计划'}`, '', `- 日期：${plan.start_date || '待定'}${plan.end_date && plan.end_date !== plan.start_date ? ` 至 ${plan.end_date}` : ''}`, `- 时区：${plan.timezone || '待确认'}`, `- 目的地：${plan.destinations?.join('、') || '待定'}`, `- 人数：${plan.participants ?? '待定'}`, `- 预算：${formatMoney(plan.budget?.total_minor, plan.budget?.currency)}`, '']
+  const locale = getStoredLocale()
+  const separator = locale === 'en' ? ' to ' : t(' 至 ')
+  const listSeparator = locale === 'en' ? ', ' : '、'
+  const colon = locale === 'en' ? ': ' : '：'
+  const lines = [
+    `# ${plan.title || t('出行计划')}`,
+    '',
+    `- ${t('日期')}${colon}${plan.start_date || t('待定')}${plan.end_date && plan.end_date !== plan.start_date ? `${separator}${plan.end_date}` : ''}`,
+    `- ${locale === 'en' ? 'Time zone' : t('时区')}${colon}${plan.timezone || t('待确认')}`,
+    `- ${t('目的地')}${colon}${plan.destinations?.join(listSeparator) || t('待定')}`,
+    `- ${locale === 'en' ? 'People' : t('人数')}${colon}${plan.participants ?? t('待定')}`,
+    `- ${t('预算')}${colon}${formatMoney(plan.budget?.total_minor, plan.budget?.currency)}`,
+    '',
+  ]
   if (plan.activities?.length) {
-    lines.push('## 行程安排', '')
-    plan.activities.forEach((activity) => lines.push(`- ${formatDateInTimezone(activity.start, plan.timezone)} ${formatClock(activity.start, plan.timezone)}–${formatDateInTimezone(activity.end, plan.timezone)} ${formatClock(activity.end, plan.timezone)} ${activity.location}：${activity.description}（${activity.transport}）`))
+    lines.push(t('## 行程安排'), '')
+    plan.activities.forEach((activity) => lines.push(`- ${formatDateInTimezone(activity.start, plan.timezone)} ${formatClock(activity.start, plan.timezone)}–${formatDateInTimezone(activity.end, plan.timezone)} ${formatClock(activity.end, plan.timezone)} ${activity.location}${colon}${activity.description}${locale === 'en' ? ` (${activity.transport})` : `（${activity.transport}）`}`))
     lines.push('')
   }
-  if (plan.requirements?.length) lines.push('## 已记录的需要', '', ...plan.requirements.map((item) => `- ${item}`), '')
-  if (plan.unresolved?.length) lines.push('## 尚未确定', '', ...plan.unresolved.map((item) => `- ${item}`), '')
-  if (plan.facts?.length) lines.push('## 依据与待核实信息', '', ...plan.facts.map((fact) => `- ${fact.claim}${fact.pending ? `（待核实：${fact.note || '出发前复核'}）` : ''}`), '')
+  if (plan.requirements?.length) lines.push(t('## 已记录的需要'), '', ...plan.requirements.map((item) => `- ${item}`), '')
+  if (plan.unresolved?.length) lines.push(t('## 尚未确定'), '', ...plan.unresolved.map((item) => `- ${item}`), '')
+  if (plan.facts?.length) lines.push(t('## 依据与待核实信息'), '', ...plan.facts.map((fact) => `- ${fact.claim}${fact.pending ? locale === 'en' ? ` (${t('待核实')}: ${fact.note || t('出发前复核')})` : `（待核实：${fact.note || t('出发前复核')}）` : ''}`), '')
   return lines.join('\n')
 }
 

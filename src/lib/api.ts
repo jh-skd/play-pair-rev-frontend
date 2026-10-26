@@ -1,4 +1,5 @@
 import type { components, paths } from '../api/openapi'
+import { translate } from '../i18n'
 import { platform } from '../platform/runtime'
 import { platformFetch } from '../platform/transport'
 
@@ -31,9 +32,14 @@ export class ApiError extends Error implements ApiErrorData {
   revision?: number
 
   constructor(data: ApiErrorData) {
-    super(apiErrorMessage(data.code, data.status))
+    super('')
     this.name = 'ApiError'
     Object.assign(this, data)
+    Object.defineProperty(this, 'message', {
+      configurable: true,
+      enumerable: true,
+      get: () => translate(apiErrorMessage(this.code, this.status)),
+    })
   }
 }
 

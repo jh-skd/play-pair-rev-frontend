@@ -1,4 +1,5 @@
 import type { components } from '../api/openapi'
+import { translate } from '../i18n'
 
 type Challenge = components['schemas']['PoWChallenge']
 type Proof = components['schemas']['PoWProof']
@@ -16,7 +17,7 @@ export class PoWError extends Error {
   readonly code: PoWErrorCode
 
   constructor(code: PoWErrorCode) {
-    super(messages[code])
+    super(translate(messages[code]))
     this.name = 'PoWError'
     this.code = code
   }

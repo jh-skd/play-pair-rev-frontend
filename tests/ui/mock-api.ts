@@ -164,7 +164,10 @@ export const test = base.extend<{ mockApi: MockApi }>({
     const pageErrors: string[] = []
     context.on('page', (page) => { page.on('pageerror', (error) => pageErrors.push(error.message)) })
     await context.addInitScript(({ key, origin }) => {
-      if (location.origin === origin) sessionStorage.setItem(key, 'mock-ui-session-only')
+      if (location.origin === origin) {
+        sessionStorage.setItem(key, 'mock-ui-session-only')
+        localStorage.setItem('playpair.locale.v1', 'zh-CN')
+      }
     }, { key: sessionKey, origin: testOrigin })
     // A context-wide catch-all is installed before any page is opened. No API request falls through.
     await context.route('**/*', (route) => mockApi.handle(route))

@@ -58,11 +58,11 @@ describe('M1 API client', () => {
 
 describe('launch access contract', () => {
   it.each([
-    ['pow_required', 403, '安全校验'],
-    ['pow_invalid', 400, '失效'],
-    ['quota_exceeded', 429, '额度'],
-    ['ai_disabled', 503, '暂停'],
-    ['forbidden', 403, '管理员权限'],
+    ['pow_required', 403, 'security check'],
+    ['pow_invalid', 400, 'expired'],
+    ['quota_exceeded', 429, 'quota'],
+    ['ai_disabled', 503, 'paused'],
+    ['forbidden', 403, 'Administrator access'],
   ])('gives %s a distinct safe message without leaking provider details', async (code, status, text) => {
     const transport = createTransport(new Response(JSON.stringify({ error: code, detail: 'provider-secret' }), { status }))
     const client = new ApiClient(transport.fetcher, '/api')
