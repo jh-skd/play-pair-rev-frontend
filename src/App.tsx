@@ -661,6 +661,20 @@ function AuthScreen({ onSignedIn, initialError }: { onSignedIn: (token: string, 
 
   return (
     <div className="auth-page">
+      <div className="auth-scenery" aria-hidden="true">
+        <span className="auth-sun" />
+        <span className="auth-cloud auth-cloud-a" />
+        <span className="auth-cloud auth-cloud-b" />
+        <span className="auth-hill auth-hill-far" />
+        <span className="auth-hill auth-hill-mid" />
+        <span className="auth-hill auth-hill-near" />
+        <svg className="auth-route" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice">
+          <path d="M60 690 C 240 600, 300 720, 470 640 S 760 470, 930 540 S 1120 470, 1180 380" />
+        </svg>
+        <span className="auth-pin auth-pin-a" />
+        <span className="auth-pin auth-pin-b" />
+        <span className="auth-pin auth-pin-c" />
+      </div>
       <main className="auth-window">
         <header className="auth-header">
           <span className="auth-app-icon" aria-hidden="true"><Compass size={30} strokeWidth={2.1} /></span>
