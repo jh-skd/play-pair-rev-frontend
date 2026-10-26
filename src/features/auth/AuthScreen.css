@@ -49,20 +49,20 @@
 .auth-submit { width:100%; min-height:46px; margin-top:18px; border:0; border-radius:12px; background:linear-gradient(135deg,#7fa776,#5b8452); font-size:14px; font-weight:650; box-shadow:0 10px 22px #5b84523d; }
 .auth-submit:hover:not(:disabled) { background:linear-gradient(135deg,#76a06d,#507a48); box-shadow:0 12px 26px #5b84524d; transform:none; }
 
-.auth-footer { display:flex; align-items:center; justify-content:space-between; gap:16px; width:min(100%,560px); padding:20px 0 18px; color:#f4f7ef; font-size:11px; text-shadow:0 1px 3px #2c4a2c66; }
-.auth-language-select { min-height:32px; padding:0 8px; border-color:#ffffff66; border-radius:999px; background:#ffffff33; color:#fff; backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); text-shadow:none; }
-.auth-language-select:hover { background:#ffffff4d; }
-.auth-language-select select { min-width:0; min-height:30px; font-size:11px; }
-.auth-language-select option { color:#2f4a33; }
+.auth-toolbar { position:absolute; top:16px; right:18px; z-index:1; }
+.auth-language-select { min-height:34px; padding:0 10px; border-color:#ffffffb3; border-radius:999px; background:#fffefabf; color:#3f5a42; box-shadow:0 4px 14px #3d5d3a1f; backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); }
+.auth-language-select:hover { background:#fffefae6; }
+.auth-language-select select { min-width:0; min-height:32px; font-size:12px; }
+.auth-footer { padding:20px 16px 18px; color:#f4f7ef; font-size:11px; text-align:center; text-shadow:0 1px 3px #2c4a2c66; }
 
 @keyframes auth-in { from { opacity:0; transform:translateY(10px) scale(.985); } to { opacity:1; transform:none; } }
 @keyframes auth-drift { from { transform:translateX(0); } to { transform:translateX(60px); } }
 @keyframes auth-glow { from { transform:scale(1); opacity:.9; } to { transform:scale(1.06); opacity:1; } }
 @media (max-width:480px) {
-  .auth-page { padding:20px 14px 0; }
+  .auth-page { padding:64px 14px 0; }
   .auth-window { padding:28px 20px 24px; border-radius:20px; }
   .auth-sun { top:6%; right:8%; width:96px; }
   .auth-cloud-b,.auth-pin-c { display:none; }
-  .auth-footer { flex-direction:column-reverse; gap:6px; text-align:center; }
+  .auth-toolbar { top:12px; right:12px; }
 }
 @media (prefers-reduced-motion:reduce) { .auth-window,.auth-sun,.auth-cloud { animation:none; } .auth-segmented button { transition:none; } }

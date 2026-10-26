@@ -675,6 +675,9 @@ function AuthScreen({ onSignedIn, initialError }: { onSignedIn: (token: string, 
         <span className="auth-pin auth-pin-b" />
         <span className="auth-pin auth-pin-c" />
       </div>
+      <div className="auth-toolbar">
+        <LanguageSelect className="auth-language-select" />
+      </div>
       <main className="auth-window">
         <header className="auth-header">
           <span className="auth-app-icon" aria-hidden="true"><Compass size={30} strokeWidth={2.1} /></span>
@@ -724,8 +727,7 @@ function AuthScreen({ onSignedIn, initialError }: { onSignedIn: (token: string, 
       </main>
 
       <footer className="auth-footer">
-        <span>{platform.isDesktop ? t('登录状态只在本次打开应用期间保留，不保存密码。') : t('登录令牌只保存在当前浏览器会话中，不保存密码。')}</span>
-        <LanguageSelect className="auth-language-select" />
+        {platform.isDesktop ? t('登录状态只在本次打开应用期间保留，不保存密码。') : t('登录令牌只保存在当前浏览器会话中，不保存密码。')}
       </footer>
     </div>
   )
