@@ -17,3 +17,13 @@ describe('locale messages', () => {
     expect(translate('Revision 12', 'zh-CN')).toBe('修订 12')
   })
 })
+
+describe('M2 collaboration messages', () => {
+  it('translates dynamic shared-plan strings in both directions', () => {
+    expect(translate('已保存为修订 4。')).toBe('Saved as revision 4.')
+    expect(translate('Saved as revision 4.', 'zh-CN')).toBe('已保存为修订 4。')
+    expect(translate('其他成员刚刚保存了修订 9。')).toBe('Another member just saved revision 9.')
+    expect(translate('时间按 Asia/Shanghai 填写；结束时间早于开始时间时视为次日。')).toContain('Asia/Shanghai')
+    expect(translate('通过行程邀请加入')).toBe('Join with a trip invite')
+  })
+})

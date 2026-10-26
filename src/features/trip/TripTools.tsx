@@ -54,11 +54,10 @@ function transportColor(value: string) {
   return '#81a16c'
 }
 
-export function TripTools({ draft, published, problems, summary, onOpenPlan, onSuggestPlace }: {
+export function TripTools({ draft, published, problems, onOpenPlan, onSuggestPlace }: {
   draft: PlanDraft | null
   published: boolean
   problems: string[]
-  summary: { destination: string; date: string; budget: string }
   onOpenPlan: () => void
   onSuggestPlace: () => void
 }) {
@@ -74,9 +73,7 @@ export function TripTools({ draft, published, problems, summary, onOpenPlan, onS
         <button key={id} type="button" className={panel === id ? 'active' : ''} aria-current={panel === id ? 'page' : undefined} onClick={() => setPanel(id)}>{t(label)}</button>)}
     </nav>
     <div className="trip-tools-content" key={panel}>
-      <dl className="trip-tools-summary" aria-label={t("当前计划摘要")}><div><dt>{t("目的地")}</dt><dd>{summary.destination}</dd></div><div><dt>{t("日期")}</dt><dd>{summary.date}</dd></div><div><dt>{t("预算")}</dt><dd>{summary.budget}</dd></div></dl>
       {panel === 'map' && <>
-        <div className="trip-tools-heading"><span>{t("01 / 旅程地图")}</span><h2>{t("沿途想去的地方")}</h2><p>{t("根据当前计划查看地点顺序；位置为行程示意。")}</p></div>
         <div className="trip-sketch-map" aria-label={t("行程地点分布示意")}>
           <span className="trip-sketch-grid" />
           {stops.map((stop, index) => <button type="button" key={`${index}-${stop.name}`} className={`trip-sketch-pin ${selected === index ? 'selected' : ''}`} style={{ left: `${stop.x}%`, top: `${stop.y}%` }} onClick={() => setSelected(index)} aria-label={getStoredLocale() === 'en' ? `View place: ${stop.name}` : `查看地点：${stop.name}`}>{index + 1}</button>)}
@@ -87,13 +84,11 @@ export function TripTools({ draft, published, problems, summary, onOpenPlan, onS
         {!published && <button className="trip-tools-action" type="button" onClick={onSuggestPlace}>{t("向 AI 提议一个地点 ")}<ArrowRight size={15} /></button>}
       </>}
       {panel === 'places' && <>
-        <div className="trip-tools-heading"><span>{t('02 / 地点总览')}</span><h2>{t('把地点慢慢排进旅程')}</h2><p>{published ? t('已发布计划中的地点与安排。') : t('查看当前草稿中的地点与待确认事项。')}</p></div>
         <div className="trip-place-group"><h3>{published ? t('已发布安排') : t('草稿安排')} <span>{stops.length}</span></h3>{stops.length ? stops.map((stop, index) => <div className="trip-place-item" key={`${index}-${stop.name}`}><span>{String(index + 1).padStart(2, '0')}</span><div><strong>{stop.name}</strong><small>{stop.date} · {stop.time}</small></div></div>) : <p>{t('还没有确定的地点安排。')}</p>}</div>
         <div className="trip-place-group pending"><h3>{t('待确认事项')} <span>{draft?.unresolved.length ?? 0}</span></h3>{draft?.unresolved.length ? draft.unresolved.map((item, index) => <p key={`${index}-${item}`}>{item}</p>) : <p>{t('暂无待确认事项。')}</p>}</div>
         {problems.length > 0 && <button className="trip-tools-action" type="button" onClick={onOpenPlan}>{getStoredLocale() === 'en' ? `Review ${problems.length} items to resolve ` : `查看需要处理的 ${problems.length} 项 `}<ArrowRight size={15} /></button>}
       </>}
       {panel === 'itinerary' && <>
-        <div className="trip-tools-heading"><span>{t('03 / 行程预览')}</span><h2>{draft?.title ?? t('下一站，等你决定')}</h2><p>{t('按当前计划顺序查看地点与交通建议。')}</p></div>
         <button type="button" className="trip-preview-trigger" disabled={stops.length < 2} onClick={() => setPreview(true)}><span><Play size={17} fill="currentColor" /></span><strong>{t('播放行程预览')}<small>{stops.length < 2 ? t('安排至少两个地点后可预览') : getStoredLocale() === 'en' ? `${stops.length} places · Step through each stop` : `${stops.length} 个地点 · 逐站播放`}</small></strong><ArrowRight size={16} /></button>
         {dates.map((date) => <div className="trip-itinerary-day" key={date}><h3>{date}</h3>{stops.filter((stop) => stop.date === date).map((stop, index) => <div className="trip-itinerary-stop" key={`${index}-${stop.name}`}><span>{stop.time}</span><strong>{stop.name}</strong></div>)}</div>)}
         {stops.length === 0 && <p className="trip-tools-empty">{t("计划中的地点会在这里按天呈现。")}</p>}

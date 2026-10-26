@@ -96,3 +96,33 @@ describe('launch access contract', () => {
     expect(JSON.parse(String(calls[0][1]?.body))).toEqual(config)
   })
 })
+
+describe('M2 collaboration contract', () => {
+  it('previews invitations without credentials and sends empty JSON bodies for invite writes', async () => {
+    const calls: Array<[RequestInfo | URL, RequestInit | undefined]> = []
+    const transport = { calls, fetcher: (async (input, init) => { calls.push([input, init]); return new Response('{}') }) as FetchLike }
+    const client = new ApiClient(transport.fetcher, '/api')
+    await client.previewInvitation('tok_en')
+    await client.createInvitation('owner', 'trip-1')
+    await client.acceptInvitation('friend', 'tok_en')
+    expect(transport.calls.map(([url]) => url)).toEqual(['/api/invitations/tok_en', '/api/trips/trip-1/invitations', '/api/invitations/tok_en/accept'])
+    expect(new Headers(transport.calls[0][1]?.headers).get('Authorization')).toBeNull()
+    expect(transport.calls[1][1]?.body).toBe('{}')
+    expect(transport.calls[2][1]?.body).toBe('{}')
+    expect(new Headers(transport.calls[2][1]?.headers).get('Authorization')).toBe('Bearer friend')
+  })
+
+  it('revokes with an empty 204 and saves the shared plan with only the contract fields', async () => {
+    const revoke = createTransport(new Response(null, { status: 204 }))
+    await expect(new ApiClient(revoke.fetcher, '/api').revokeInvitation('owner', 'trip-1', 'inv/1')).resolves.toBeUndefined()
+    expect(revoke.calls[0][0]).toBe('/api/trips/trip-1/invitations/inv%2F1')
+    expect(revoke.calls[0][1]?.method).toBe('DELETE')
+
+    const save = createTransport(new Response(JSON.stringify({ error: 'conflict' }), { status: 409 }))
+    const body = { revision: 3, plan: {} as never, confirmed_assumptions: ['a'] }
+    await expect(new ApiClient(save.fetcher, '/api').saveSharedPlan('member', 'trip-1', body)).rejects.toMatchObject({ status: 409, code: 'conflict' })
+    expect(save.calls[0][0]).toBe('/api/trips/trip-1/shared-plan')
+    expect(save.calls[0][1]?.method).toBe('PUT')
+    expect(Object.keys(JSON.parse(String(save.calls[0][1]?.body)))).toEqual(['revision', 'plan', 'confirmed_assumptions'])
+  })
+})
