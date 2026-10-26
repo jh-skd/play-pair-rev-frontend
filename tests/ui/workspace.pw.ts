@@ -1,9 +1,81 @@
 import { mkdir } from 'node:fs/promises'
-import { test, expect, makePlanning, openTrip, settleBrowser, tripA, tripB } from './mock-api'
+import { test, expect, makeDraft, makePlanning, openTrip, settleBrowser, tripA, tripB } from './mock-api'
+
+test('home idea form and inspiration use the existing create flow without submitting early', async ({ page, mockApi }) => {
+  await page.goto('/')
+  const hero = page.locator('.home-intro')
+  await expect(hero.getByRole('heading', { name: '下一站，去哪里？' })).toBeVisible()
+  await hero.getByRole('button', { name: '城市漫游' }).click()
+  await expect(hero.getByRole('textbox', { name: '旅行想法' })).toHaveValue('城市漫游')
+  await hero.getByRole('textbox', { name: '旅行想法' }).fill('找个周末去杭州散步')
+  await hero.getByRole('button', { name: '开始规划' }).click()
+  const dialog = page.getByRole('dialog', { name: '创建群聊' })
+  await expect(dialog).toHaveAccessibleDescription('创建出行讨论，和 AI 一起完善计划。')
+  await expect(dialog.getByRole('textbox', { name: '群聊主题' })).toHaveValue('找个周末去杭州散步')
+  expect(mockApi.count('POST', '/trips')).toBe(0)
+  await dialog.getByRole('button', { name: '取消' }).click()
+  await expect(hero.getByRole('button', { name: '开始规划' })).toBeFocused()
+  await mkdir('output/playwright', { recursive: true })
+  await page.screenshot({ path: 'output/playwright/home-1440.png', fullPage: true })
+})
+
+test('trip tools follow the real draft and preview each stop before returning to the plan', async ({ page, mockApi }) => {
+  const plan = makeDraft('杭州')
+  plan.activities[0] = { ...plan.activities[0], location: '西湖', transport: '地铁' }
+  plan.activities[1] = { ...plan.activities[1], location: '杭州老街', transport: '步行' }
+  mockApi.states.set(tripA.id, makePlanning(tripA, { draft: plan, problems: [] }))
+  await openTrip(page)
+
+  await expect(page.getByRole('complementary', { name: '出行规划工具' })).toBeVisible()
+  await expect(page.getByText('当前为你与 AI 的出行讨论', { exact: false })).toBeVisible()
+  await expect(page.getByText('当前讨论仅对群聊成员可见', { exact: false })).toHaveCount(0)
+  await page.getByRole('button', { name: '地点总览' }).click()
+  const tools = page.getByRole('complementary', { name: '出行规划工具' })
+  await expect(tools.getByText('西湖', { exact: true })).toBeVisible()
+  await expect(tools.getByText('杭州老街', { exact: true })).toBeVisible()
+  await expect(page.getByText('还没有确定的地点安排。')).toHaveCount(0)
+
+  await page.getByRole('button', { name: '行程预览' }).click()
+  await page.getByRole('button', { name: /播放行程预览/ }).click()
+  const player = page.getByRole('dialog', { name: '行程动画预览' })
+  await expect(player).toBeVisible()
+  await expect(player.getByText('非真实地理位置', { exact: false })).toBeVisible()
+  const next = player.getByRole('button', { name: '下一步：前往 杭州老街' })
+  await expect(next).toBeDisabled()
+  await expect(player.locator('.trip-journey-pin')).toHaveCount(2)
+  await expect(next).toBeEnabled()
+  await expect(player.locator('.trip-journey-pin').first()).toContainText('西湖')
+  await next.click()
+  await expect(player.getByText('全程总览', { exact: true })).toBeVisible()
+  await expect(player.locator('.trip-journey-leg')).toContainText('步行')
+  await player.getByRole('button', { name: '返回行程总览' }).click()
+  await expect(player).toHaveCount(0)
+
+  await page.getByRole('button', { name: '查看完整计划与假设' }).click()
+  await expect(page.getByRole('tabpanel', { name: /^计划/ }).getByRole('heading', { name: '杭州两日出行' })).toBeVisible()
+  expect(mockApi.count('POST', '/trips/trip-a/messages')).toBe(0)
+})
+
+test('long conversations stay inside the viewport and the sidebar fully collapses', async ({ page, mockApi }) => {
+  mockApi.states.set(tripA.id, makePlanning(tripA, { messages: Array.from({ length: 45 }, (_, index) => ({ role: 'assistant', content: `消息 ${index}：${'行程讨论内容'.repeat(80)}` })) }))
+  await openTrip(page)
+  await expect(page.locator('.composer')).toBeInViewport()
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(1001)
+  expect(await page.locator('.conversation').evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true)
+  await page.getByRole('button', { name: '收起出行列表' }).click()
+  await expect(page.locator('.sidebar .brand')).toBeHidden()
+  await expect.poll(() => page.locator('.sidebar').evaluate((element) => element.getBoundingClientRect().width)).toBe(0)
+  await page.getByRole('button', { name: '展开出行列表' }).click()
+  await expect(page.locator('.sidebar .brand')).toBeVisible()
+  await page.getByRole('button', { name: '向 AI 提议一个地点' }).click()
+  await expect(page.getByRole('textbox', { name: '继续讨论群聊' })).toBeFocused()
+  await expect(page.getByRole('textbox', { name: '继续讨论群聊' })).toHaveValue('我想添加一个地点：')
+  expect(mockApi.count('POST', '/trips/trip-a/messages')).toBe(0)
+})
 
 test('Chinese composition Enter and keyCode 229 do not send; normal Enter still sends', async ({ page, mockApi }) => {
   await openTrip(page)
-  const composer = page.getByRole('textbox', { name: '继续讨论这次出行' })
+  const composer = page.getByRole('textbox', { name: '继续讨论群聊' })
   await composer.fill('想去杭州看一看')
   await composer.dispatchEvent('compositionstart', { data: 'hangzhou' })
   await composer.dispatchEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, isComposing: true, bubbles: true, cancelable: true })
@@ -26,7 +98,7 @@ test('Chinese composition Enter and keyCode 229 do not send; normal Enter still 
 test('Editing the composer during a successful request preserves the new draft', async ({ page, mockApi }) => {
   const pending = mockApi.hold('POST', '/trips/trip-a/messages')
   await openTrip(page)
-  const composer = page.getByRole('textbox', { name: '继续讨论这次出行' })
+  const composer = page.getByRole('textbox', { name: '继续讨论群聊' })
   await composer.fill('这是第一条消息')
   await composer.press('Enter')
   await pending.requested
@@ -44,7 +116,7 @@ test('Editing the composer during a successful request preserves the new draft',
 test('A failed request retains the submitted composer draft', async ({ page, mockApi }) => {
   const pending = mockApi.hold('POST', '/trips/trip-a/messages')
   await openTrip(page)
-  const composer = page.getByRole('textbox', { name: '继续讨论这次出行' })
+  const composer = page.getByRole('textbox', { name: '继续讨论群聊' })
   await composer.fill('失败后这条消息应该还在')
   await composer.press('Enter')
   await pending.respond({ error: 'internal_server_error' }, 500)
@@ -57,15 +129,15 @@ for (const scenario of [{ name: 'successful', status: 200 }, { name: 'unauthoriz
   test('A delayed ' + scenario.name + ' discussion response cannot overwrite B or its session', async ({ page, mockApi }) => {
     const pending = mockApi.hold('POST', '/trips/trip-a/messages')
     await openTrip(page)
-    const composer = page.getByRole('textbox', { name: '继续讨论这次出行' })
+    const composer = page.getByRole('textbox', { name: '继续讨论群聊' })
     await composer.fill('A 的缓慢请求')
     await composer.press('Enter')
     await pending.requested
-    await page.getByRole('navigation', { name: '我的出行' }).getByRole('link').filter({ hasText: tripB.idea }).click()
+    await page.getByRole('navigation', { name: '我的群聊' }).getByRole('link').filter({ hasText: tripB.idea }).click()
     await expect(page.getByRole('heading', { level: 1, name: tripB.idea })).toBeVisible()
     await expect(page.getByText('修订 7', { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: '发送消息' })).toBeDisabled()
-    await page.getByRole('textbox', { name: '继续讨论这次出行' }).fill('B 可以继续输入')
+    await page.getByRole('textbox', { name: '继续讨论群聊' }).fill('B 可以继续输入')
     await expect(page.getByRole('button', { name: '发送消息' })).toBeEnabled()
     const response = page.waitForResponse((item) => item.url().endsWith('/api/trips/trip-a/messages'))
     await pending.respond(scenario.status === 200 ? makePlanning(tripA, { revision: 99 }) : { error: 'unauthenticated' }, scenario.status)
@@ -75,7 +147,7 @@ for (const scenario of [{ name: 'successful', status: 200 }, { name: 'unauthoriz
     await expect(page.getByRole('heading', { level: 1, name: tripB.idea })).toBeVisible()
     await expect(page.getByText('修订 7', { exact: true })).toBeVisible()
     await expect(page.getByText('B 的讨论记录', { exact: true })).toBeVisible()
-    await expect(page.getByRole('textbox', { name: '继续讨论这次出行' })).toHaveValue('B 可以继续输入')
+    await expect(page.getByRole('textbox', { name: '继续讨论群聊' })).toHaveValue('B 可以继续输入')
     await expect(page.getByRole('button', { name: '发送消息' })).toBeEnabled()
     await expect(page.getByRole('alert')).toHaveCount(0)
   })
@@ -89,7 +161,7 @@ test('A delayed assumption confirmation cannot replace B', async ({ page, mockAp
   await page.getByRole('checkbox', { name: '周六上午九点可以到达' }).click()
   const request = await pending.requested
   expect(request.request().postDataJSON()).toEqual({ revision: 1, assumption_ids: ['arrival'] })
-  await page.getByRole('navigation', { name: '我的出行' }).getByRole('link').filter({ hasText: tripB.idea }).click()
+  await page.getByRole('navigation', { name: '我的群聊' }).getByRole('link').filter({ hasText: tripB.idea }).click()
   await expect(page.getByRole('heading', { level: 1, name: tripB.idea })).toBeVisible()
   const response = page.waitForResponse((item) => item.url().endsWith('/api/trips/trip-a/assumptions'))
   await pending.respond(makePlanning(tripA, { revision: 99, confirmed_assumptions: ['arrival'] }))
@@ -105,10 +177,10 @@ test('A delayed assumption confirmation cannot replace B', async ({ page, mockAp
 test('Returning from A to B to A also ignores the older A request', async ({ page, mockApi }) => {
   const pending = mockApi.hold('POST', '/trips/trip-a/messages')
   await openTrip(page)
-  await page.getByRole('textbox', { name: '继续讨论这次出行' }).fill('旧 A 请求')
-  await page.getByRole('textbox', { name: '继续讨论这次出行' }).press('Enter')
+  await page.getByRole('textbox', { name: '继续讨论群聊' }).fill('旧 A 请求')
+  await page.getByRole('textbox', { name: '继续讨论群聊' }).press('Enter')
   await pending.requested
-  const nav = page.getByRole('navigation', { name: '我的出行' })
+  const nav = page.getByRole('navigation', { name: '我的群聊' })
   await nav.getByRole('link').filter({ hasText: tripB.idea }).click()
   await expect(page.getByRole('heading', { level: 1, name: tripB.idea })).toBeVisible()
   await nav.getByRole('link').filter({ hasText: tripA.idea }).click()
@@ -124,10 +196,10 @@ test('Returning from A to B to A also ignores the older A request', async ({ pag
 
 test('Create dialog traps focus and restores the trigger; composing Escape does not close it', async ({ page }) => {
   await page.goto('/')
-  const trigger = page.locator('.sidebar').getByRole('button', { name: '新建出行', exact: true })
+  const trigger = page.locator('.sidebar').getByRole('button', { name: '创建群聊', exact: true })
   await trigger.click()
-  const dialog = page.getByRole('dialog', { name: '先说说你想去哪' })
-  const idea = dialog.getByRole('textbox', { name: '出行点子' })
+  const dialog = page.getByRole('dialog', { name: '创建群聊' })
+  const idea = dialog.getByRole('textbox', { name: '群聊主题' })
   const close = dialog.getByRole('button', { name: '关闭', exact: true })
   await expect(idea).toBeFocused()
   await expect(page.locator('.app-frame')).toHaveAttribute('inert', '')
@@ -138,7 +210,7 @@ test('Create dialog traps focus and restores the trigger; composing Escape does 
   await page.keyboard.press('Tab')
   await expect(close).toBeFocused()
   await idea.fill('周末去杭州')
-  const submit = dialog.getByRole('button', { name: '创建计划', exact: true })
+  const submit = dialog.getByRole('button', { name: '创建群聊', exact: true })
   await submit.focus()
   await page.keyboard.press('Tab')
   await expect(close).toBeFocused()
@@ -163,10 +235,10 @@ test('Create dialog traps focus and restores the trigger; composing Escape does 
 test('Creating a trip cannot be dismissed while its request is pending', async ({ page, mockApi }) => {
   const pending = mockApi.hold('POST', '/trips')
   await page.goto('/')
-  await page.locator('.sidebar').getByRole('button', { name: '新建出行', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: '先说说你想去哪' })
-  await dialog.getByRole('textbox', { name: '出行点子' }).fill('正在创建的出行')
-  await dialog.getByRole('button', { name: '创建计划', exact: true }).click()
+  await page.locator('.sidebar').getByRole('button', { name: '创建群聊', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '创建群聊' })
+  await dialog.getByRole('textbox', { name: '群聊主题' }).fill('正在创建的群聊')
+  await dialog.getByRole('button', { name: '创建群聊', exact: true }).click()
   await pending.requested
   await expect(dialog).toHaveAttribute('aria-busy', 'true')
   await expect(dialog.getByRole('button', { name: '关闭', exact: true })).toBeDisabled()
@@ -174,7 +246,7 @@ test('Creating a trip cannot be dismissed while its request is pending', async (
   await dialog.dispatchEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
   await page.locator('.modal-backdrop').click({ position: { x: 5, y: 5 } })
   await expect(dialog).toBeVisible()
-  const created = { ...tripA, id: 'trip-created', idea: '正在创建的出行' }
+  const created = { ...tripA, id: 'trip-created', idea: '正在创建的群聊' }
   mockApi.trips.set(created.id, created)
   mockApi.states.set(created.id, makePlanning(created))
   await pending.respond(created, 201)

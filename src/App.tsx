@@ -4,6 +4,8 @@ import {
   ArrowDownToLine,
   ArrowLeft,
   ArrowRight,
+  PanelLeftClose,
+  PanelLeftOpen,
   Check,
   CheckCircle2,
   CircleHelp,
@@ -13,6 +15,7 @@ import {
   MessageCircle,
   Plus,
   Send,
+  Settings2,
   Sparkles,
   TriangleAlert,
   X,
@@ -22,9 +25,12 @@ import { ApiError, api, getAssumptionIds } from './lib/api'
 import { platform } from './platform/runtime'
 import { saveTextFile } from './platform/save-file'
 import { AdminConsole } from './features/admin/AdminConsole'
+import { SettingsView } from './features/settings/SettingsView'
+import { TripTools } from './features/trip/TripTools'
 import { useProofAction } from './lib/use-proof-action'
 import { PoWError } from './lib/pow'
 import './App.css'
+import './ui-theme.css'
 
 const SESSION_KEY = 'playpair.m1.session.v1'
 
@@ -53,9 +59,7 @@ function errorText(error: unknown) {
   if (error instanceof PoWError) return error.message
   if (error instanceof ApiError) {
     if (error.code === 'network_error' || error.code === 'request_timeout') {
-      return platform.isDesktop
-        ? '连不上后端。请确认服务已启动，并检查构建时配置的服务地址。'
-        : '连不上后端。请确认服务已启动，并检查 /api 反向代理配置。'
+      return '服务暂时无法连接，请稍后重试。'
     }
     return error.message
   }
@@ -90,10 +94,12 @@ function App() {
   const [planningErrorTripId, setPlanningErrorTripId] = useState<string | null>(null)
   const [toast, setToast] = useState('')
   const [aiDisabled, setAIDisabled] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
 
-  const openCreateDialog = (trigger: HTMLElement) => {
+  const openCreateDialog = (trigger: HTMLElement, idea?: string) => {
     createDialogTriggerRef.current = trigger
     setCreateError('')
+    if (idea) setCreateIdea(idea)
     setCreating(true)
   }
 
@@ -462,8 +468,9 @@ function App() {
       {!token || !user ? (
         <AuthScreen initialError={sessionRestoreError} onSignedIn={handleSignedIn} />
       ) : (
-        <div className="app-frame" inert={creating}>
+        <div className={`app-frame ${location.pathname === '/settings' ? 'settings-route' : ''} ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`} inert={creating}>
           <aside className="sidebar">
+            <button type="button" className="sidebar-toggle" aria-label={sidebarCollapsed ? '展开出行列表' : '收起出行列表'} aria-expanded={!sidebarCollapsed} onClick={() => setSidebarCollapsed((value) => !value)}>{sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}</button>
             <Link to="/" className="brand" aria-label="Play Pair 首页">
               <span className="brand-mark"><Compass size={19} strokeWidth={2.2} /></span>
               <span>Play Pair</span>
@@ -471,11 +478,11 @@ function App() {
 
             <button className="new-trip-button" onClick={(event) => openCreateDialog(event.currentTarget)}>
               <Plus size={17} />
-              <span>新建出行</span>
+              <span>创建群聊</span>
             </button>
 
-            <div className="sidebar-section-label">我的出行</div>
-            <nav className="trip-nav" aria-label="我的出行">
+            <div className="sidebar-section-label">我的群聊</div>
+            <nav className="trip-nav" aria-label="我的群聊">
               {trips.map((trip) => (
                 <Link
                   key={trip.id}
@@ -498,6 +505,7 @@ function App() {
             {listError && <p className="sidebar-error" role="alert">{listError}</p>}
             <div className="sidebar-spacer" />
 
+            <Link to="/settings" className={`settings-nav-link ${location.pathname === '/settings' ? 'active' : ''}`}><Settings2 size={16} />设置</Link>
             {user.role === 'admin' && <Link to="/admin" className="admin-nav-link">管理控制台</Link>}
             <div className="account-row">
               <span className="account-avatar">{user.email.slice(0, 1).toUpperCase()}</span>
@@ -506,19 +514,20 @@ function App() {
                 <LogOut size={16} />
               </button>
             </div>
-            <div className="platform-line">{platform.isDesktop ? '桌面版 · M1' : 'Web · M1'}</div>
+            <div className="platform-line">{platform.isDesktop ? '桌面版' : '网页版'}</div>
           </aside>
 
           <main className="main-area">
             <header className="topbar">
               <div className="breadcrumb">
-                <span>{location.pathname === '/admin' ? '管理控制台' : '出行规划'}</span>
+                <span>{location.pathname === '/admin' ? '管理控制台' : location.pathname === '/settings' ? '设置' : '出行规划'}</span>
                 {activeId && selectedTrip && <><span className="breadcrumb-slash">/</span><span className="breadcrumb-current">{selectedTrip.idea}</span></>}
               </div>
-              <div className="service-state">M1 · 个人计划</div>
+              <div className="service-state">你的出行工作台</div>
             </header>
 
             <Routes>
+              <Route path="/settings" element={<SettingsView user={user} onLogout={() => void logout()} />} />
               <Route path="/admin" element={user.role === 'admin'
                 ? <AdminConsole key={token} token={token} onUnauthorized={clearSession} onAIConfigChange={(enabled) => setAIDisabled(!enabled)} />
                 : <section className="home-view"><h1>没有管理员权限</h1><p>此页面仅对管理员开放。</p><Link className="text-action" to="/">返回我的出行</Link></section>} />
@@ -527,7 +536,7 @@ function App() {
                   email={user.email}
                   trips={trips}
                   busy={listBusy}
-                  onCreate={(trigger) => openCreateDialog(trigger)}
+                  onCreate={openCreateDialog}
                   onOpen={(trip) => navigate(`/trips/${encodeURIComponent(trip.id)}`)}
                   onRefresh={() => void loadTrips(token)}
                 />
@@ -549,7 +558,7 @@ function App() {
                   onCancelProof={proofAction.cancel}
                 />
               )} />
-              <Route path="*" element={<HomeView email={user.email} trips={trips} busy={listBusy} onCreate={(trigger) => openCreateDialog(trigger)} onOpen={(trip) => navigate(`/trips/${encodeURIComponent(trip.id)}`)} onRefresh={() => void loadTrips(token)} />} />
+              <Route path="*" element={<HomeView email={user.email} trips={trips} busy={listBusy} onCreate={openCreateDialog} onOpen={(trip) => navigate(`/trips/${encodeURIComponent(trip.id)}`)} onRefresh={() => void loadTrips(token)} />} />
             </Routes>
           </main>
         </div>
@@ -561,13 +570,13 @@ function App() {
             <div className="dialog-heading">
               <div>
                 <span className="eyebrow">开始一个计划</span>
-                <h2 id="create-title">先说说你想去哪</h2>
+                <h2 id="create-title">创建群聊</h2>
               </div>
               <button className="icon-button subtle" aria-label="关闭" disabled={createBusy} onClick={() => setCreating(false)}><X size={19} /></button>
             </div>
-            <p id="create-description" className="dialog-copy">时间、地点和预算都可以之后再聊。</p>
+            <p id="create-description" className="dialog-copy">创建出行讨论，和 AI 一起完善计划。</p>
             <form onSubmit={(event) => void createTrip(event)}>
-              <label className="field-label" htmlFor="trip-idea">出行点子</label>
+              <label className="field-label" htmlFor="trip-idea">群聊主题</label>
               <textarea
                 id="trip-idea"
                 autoFocus
@@ -576,14 +585,14 @@ function App() {
                 value={createIdea}
                 disabled={createBusy}
                 onChange={(event) => setCreateIdea(event.target.value)}
-                placeholder="例如：想找个周末去杭州走走，两个人，预算还没定。"
+                placeholder="例如：周末去杭州走走，大家一起商量时间和安排。"
               />
               <div className="field-meta"><span>先从一个想法开始</span><span>{createIdea.length}/4000</span></div>
               {createError && <p className="form-error" role="alert">{createError}</p>}
               <div className="dialog-actions">
                 <button type="button" className="button-secondary" disabled={createBusy} onClick={() => setCreating(false)}>取消</button>
                 <button type="submit" className="button-primary" disabled={!createIdea.trim() || createBusy}>
-                  {createBusy ? '创建中…' : '创建计划'} <ArrowRight size={16} />
+                  {createBusy ? '创建中…' : '创建群聊'} <ArrowRight size={16} />
                 </button>
               </div>
             </form>
@@ -636,16 +645,16 @@ function AuthScreen({ onSignedIn, initialError }: { onSignedIn: (token: string, 
   return (
     <div className="auth-page">
       <div className="auth-visual">
-        <img src="/assets/friends-outdoors.jpg" alt="朋友们在户外草地上野餐交流" />
-        <div className="auth-photo-shade" />
         <div className="auth-brand"><span className="brand-mark"><Compass size={19} /></span><span>Play Pair</span></div>
-        <div className="auth-image-caption"><span>先有一个念头</span><span className="caption-divider" /><span>再一起走成计划</span></div>
+        <div className="auth-scene-copy"><span className="eyebrow">把想法，变成下一站</span><h2>好旅程，<br />从<span>一起</span>开始。</h2><p>从一句“我们去看看吧”，到一份真正属于大家的旅行计划。</p></div>
+        <div className="auth-scene-art" aria-hidden="true"><div className="auth-scene-sun" /><div className="auth-scene-hill auth-scene-hill-back" /><div className="auth-scene-hill auth-scene-hill-front" /><span className="auth-scene-pin auth-scene-pin-first" /><span className="auth-scene-pin auth-scene-pin-last" /><div className="auth-scene-card"><Compass size={19} /><span><strong>我们的下一站</strong><small>一起计划 · 一起出发</small></span></div></div>
+        <div className="auth-image-caption"><span>01 / 03</span><span>每一次出发，都值得期待</span></div>
       </div>
       <div className="auth-panel">
         <div className="auth-form-wrap">
           <div className="auth-mobile-brand"><span className="brand-mark"><Compass size={19} /></span><span>Play Pair</span></div>
           <span className="eyebrow">AI 出行规划</span>
-          <h1>{mode === 'login' ? '继续你的计划' : '创建一个账号'}</h1>
+          <h1>{mode === 'login' ? '欢迎回来。' : '创建一个账号。'}</h1>
           <p className="auth-copy">把不完整的点子，一步步聊成可以出发的计划。</p>
           <form className="auth-form" onSubmit={(event) => void submit(event)}>
             <label className="field-label" htmlFor="email">邮箱</label>
@@ -684,20 +693,28 @@ function HomeView({
   email: string
   trips: Trip[]
   busy: boolean
-  onCreate: (trigger: HTMLElement) => void
+  onCreate: (trigger: HTMLElement, idea?: string) => void
   onOpen: (trip: Trip) => void
   onRefresh: () => void
 }) {
+  const [idea, setIdea] = useState('')
   return (
     <section className="home-view">
       <div className="home-intro">
-        <div>
-          <span className="eyebrow">你的出行空间</span>
-          <h1>想法从这里开始</h1>
-          <p>{email} 的个人计划，只对你可见。</p>
+        <div className="home-intro-content">
+          <span className="eyebrow">A LITTLE IDEA, A NEW JOURNEY</span>
+          <h1>下一站，去哪里？</h1>
+          <p>从一句出行想法开始，把目的地、时间和预算慢慢聊成计划。</p>
+          <form className="home-idea-form" onSubmit={(event) => { event.preventDefault(); onCreate(event.currentTarget.querySelector('button')!, idea.trim() || undefined) }}>
+            <input aria-label="旅行想法" value={idea} onChange={(event) => setIdea(event.target.value)} maxLength={4000} placeholder="想去哪里 / 玩几天 / 预算多少，告诉我你的想法" />
+            <button type="submit" aria-label="开始规划"><ArrowRight size={18} /></button>
+          </form>
+          <div className="home-inspiration" aria-label="出行灵感">
+            {['周末出逃', '城市漫游', '人文探索', '山海之间'].map((hint) => <button type="button" key={hint} onClick={() => setIdea(hint)}>{hint}</button>)}
+          </div>
         </div>
-        <button className="button-primary" onClick={(event) => onCreate(event.currentTarget)}><Plus size={17} />新建出行</button>
       </div>
+      <p className="home-private-note">{email} 的出行空间</p>
 
       {trips.length === 0 ? (
         <div className="empty-overview">
@@ -716,7 +733,7 @@ function HomeView({
       ) : (
         <div className="trip-overview-section">
           <div className="section-heading">
-            <div><h2>最近的计划</h2><span>{trips.length} 条出行</span></div>
+            <div><h2>最近的群聊</h2><span>{trips.length} 个群聊</span></div>
             <button className="quiet-link" onClick={onRefresh} disabled={busy}>{busy ? '刷新中…' : '刷新列表'}</button>
           </div>
           <div className="trip-list">
@@ -731,8 +748,6 @@ function HomeView({
           </div>
         </div>
       )}
-
-      <div className="milestone-note"><span className="milestone-mark"><CircleHelp size={16} /></span><span>目前支持个人点子、AI 讨论、假设确认和 V1 发布。邀请好友与共同编辑尚未开放。</span></div>
     </section>
   )
 }
@@ -823,7 +838,7 @@ function TripView({
   if (!trip || !planning) return <div className="route-loading">正在载入…</div>
 
   return (
-    <section className="trip-view">
+    <section className={`trip-view ${tab === 'discussion' ? 'discussion-active' : ''}`}>
       <div className="trip-title-block">
         <div className="trip-title-copy">
           <Link className="back-link" to="/"><ArrowLeft size={15} />全部出行</Link>
@@ -845,7 +860,8 @@ function TripView({
       <div className="workspace-panel" id="discussion-panel" role="tabpanel" aria-labelledby="discussion-tab" tabIndex={0} hidden={tab !== 'discussion'}>
         <div className="discussion-layout">
           <div className="discussion-column">
-            <div className="idea-origin"><span className="idea-label">最初的点子</span><p>{trip.idea}</p><small>创建于 {formatDate(trip.created_at)}</small></div>
+            <div className="discussion-head"><div><span className="discussion-kicker">群聊 · 出行规划</span><h2>{trip.idea}</h2><p>你和 Play Pair 助手一起，把想法聊成可执行的行程。</p></div><span className="discussion-status"><i />进行中</span></div>
+            <div className="idea-origin"><span className="idea-label">群聊主题</span><p>{trip.idea}</p><small>创建于 {formatDate(trip.created_at)} · 当前为你与 AI 的出行讨论</small></div>
             <div className="conversation" aria-live="polite">
               {planning.messages.length === 0 ? (
                 <div className="conversation-start"><span className="assistant-avatar"><Sparkles size={17} /></span><div><strong>计划从点子开始</strong><p>告诉我时间、同行的人、预算或担心的事。还没确定的部分，也可以先留空。</p></div></div>
@@ -862,24 +878,13 @@ function TripView({
             {planning.published && <div className="published-banner"><CheckCircle2 size={17} /><span>V1 已发布，当前计划已锁定为只读。</span><button onClick={() => setTab('plan')}>查看计划</button></div>}
             {!planning.published && (
               <form className="composer" onSubmit={(event) => { event.preventDefault(); void submitMessage() }}>
-                <label className="sr-only" htmlFor="message">继续讨论这次出行</label>
-                <textarea id="message" rows={3} maxLength={4000} value={message} onChange={(event) => setMessage(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); void submitMessage() } }} placeholder="继续补充想法…" />
+                <label className="sr-only" htmlFor="message">继续讨论群聊</label>
+                <textarea id="message" rows={3} maxLength={4000} value={message} onChange={(event) => setMessage(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); void submitMessage() } }} placeholder="在群聊里补充想法…" />
                 <div className="composer-foot"><span>Enter 发送 · Shift + Enter 换行</span><button type="submit" className="send-button" aria-label="发送消息" disabled={!message.trim() || loading}><Send size={17} /></button></div>
               </form>
             )}
           </div>
-          <aside className="plan-glance">
-            <div className="glance-heading"><div><span className="eyebrow">当前进度</span><h2>{planning.published ? '计划已发布' : planning.draft ? '草稿正在成形' : '刚刚开始'}</h2></div><span className={`status-indicator ${planning.published ? 'done' : planning.draft ? 'working' : ''}`} /></div>
-            <div className="progress-track"><span style={{ width: planning.published ? '100%' : planning.draft ? '64%' : '18%' }} /></div>
-            <div className="glance-meta">
-              {draft?.destinations?.length ? <MetaRow label="目的地" value={draft.destinations.join('、')} /> : <MetaRow label="目的地" value="待讨论" />}
-              <MetaRow label="日期" value={formatDateRange(draft?.start_date, draft?.end_date)} />
-              {draft?.budget ? <MetaRow label="预算" value={formatMoney(draft.budget.total_minor, draft.budget.currency)} /> : <MetaRow label="预算" value="待估算" />}
-            </div>
-            {problems.length > 0 && <button className="attention-link" onClick={() => setTab('plan')}><TriangleAlert size={15} />还有 {problems.length} 项待处理 <ArrowRight size={14} /></button>}
-            {planning.draft && !planning.published && <button className="glance-action" onClick={() => setTab('plan')}>检查计划与假设 <ArrowRight size={15} /></button>}
-            {planning.published && <button className="glance-action" onClick={() => setTab('plan')}>查看已发布的 V1 <ArrowRight size={15} /></button>}
-          </aside>
+          <TripTools key={trip.id} draft={draft} published={Boolean(planning.published)} problems={problems} summary={{ destination: draft?.destinations.join('、') || '待讨论', date: formatDateRange(draft?.start_date, draft?.end_date), budget: draft?.budget ? formatMoney(draft.budget.total_minor, draft.budget.currency) : '待估算' }} onOpenPlan={() => setTab('plan')} onSuggestPlace={() => { setMessage('我想添加一个地点：'); document.getElementById('message')?.focus() }} />
         </div>
       </div>
       <div className="workspace-panel" id="plan-panel" role="tabpanel" aria-labelledby="plan-tab" tabIndex={0} hidden={tab !== 'plan'}>
