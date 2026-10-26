@@ -26,7 +26,7 @@ test('new visitors start in English and language selection persists across reloa
   expect((await page.locator('body').innerText()).replaceAll('简体中文', '')).not.toMatch(/[\u3400-\u9fff]/)
   await mkdir('output/playwright', { recursive: true })
   await page.screenshot({ path: 'output/playwright/locale-login-320.png', fullPage: true })
-  await page.getByRole('button', { name: 'Create one', exact: true }).click()
+  await page.getByRole('tab', { name: 'Sign up', exact: true }).click()
   await expect(page.getByLabel('Registration code', { exact: true })).toBeVisible()
 
   await page.getByRole('combobox', { name: 'Language' }).selectOption('zh-CN')

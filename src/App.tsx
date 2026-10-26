@@ -11,7 +11,10 @@ import {
   CircleHelp,
   Compass,
   FileText,
+  KeyRound,
+  LockKeyhole,
   LogOut,
+  Mail,
   MessageCircle,
   Plus,
   Send,
@@ -34,6 +37,7 @@ import { useLocale } from './LocaleProvider'
 import { LanguageSelect } from './LanguageSelect'
 import './App.css'
 import './ui-theme.css'
+import './features/auth/AuthScreen.css'
 
 const SESSION_KEY = 'playpair.m1.session.v1'
 
@@ -649,43 +653,82 @@ function AuthScreen({ onSignedIn, initialError }: { onSignedIn: (token: string, 
     }
   }
 
+  const switchMode = (next: 'login' | 'register') => {
+    if (next === mode || busy) return
+    setMode(next)
+    setError('')
+  }
+
   return (
     <div className="auth-page">
-      <div className="auth-visual">
-        <div className="auth-brand"><span className="brand-mark"><Compass size={19} /></span><span>Play Pair</span></div>
-        <div className="auth-scene-copy"><span className="eyebrow">{t("把想法，变成下一站")}</span>{getStoredLocale() === 'en' ? <h2>Great trips<br />start <span>together</span>.</h2> : <h2>好旅程，<br />从<span>一起</span>开始。</h2>}<p>{t("从一句“我们去看看吧”，到一份真正属于大家的旅行计划。")}</p></div>
-        <div className="auth-scene-art" aria-hidden="true"><div className="auth-scene-sun" /><div className="auth-scene-hill auth-scene-hill-back" /><div className="auth-scene-hill auth-scene-hill-front" /><span className="auth-scene-pin auth-scene-pin-first" /><span className="auth-scene-pin auth-scene-pin-last" /><div className="auth-scene-card"><Compass size={19} /><span><strong>{t("我们的下一站")}</strong><small>{t("一起计划 · 一起出发")}</small></span></div></div>
-        <div className="auth-image-caption"><span>01 / 03</span><span>{t("每一次出发，都值得期待")}</span></div>
+      <div className="auth-scenery" aria-hidden="true">
+        <span className="auth-sun" />
+        <span className="auth-cloud auth-cloud-a" />
+        <span className="auth-cloud auth-cloud-b" />
+        <span className="auth-hill auth-hill-far" />
+        <span className="auth-hill auth-hill-mid" />
+        <span className="auth-hill auth-hill-near" />
+        <svg className="auth-route" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice">
+          <path d="M60 690 C 240 600, 300 720, 470 640 S 760 470, 930 540 S 1120 470, 1180 380" />
+        </svg>
+        <span className="auth-pin auth-pin-a" />
+        <span className="auth-pin auth-pin-b" />
+        <span className="auth-pin auth-pin-c" />
       </div>
-      <div className="auth-panel">
+      <div className="auth-toolbar">
         <LanguageSelect className="auth-language-select" />
-        <div className="auth-form-wrap">
-          <div className="auth-mobile-brand"><span className="brand-mark"><Compass size={19} /></span><span>Play Pair</span></div>
-          <span className="eyebrow">{t("AI 出行规划")}</span>
-          <h1>{mode === 'login' ? t('欢迎回来。') : t('创建一个账号。')}</h1>
-          <p className="auth-copy">{t("把不完整的点子，一步步聊成可以出发的计划。")}</p>
-          <form className="auth-form" onSubmit={(event) => void submit(event)}>
-            <label className="field-label" htmlFor="email">{t("邮箱")}</label>
-            <input disabled={busy} id="email" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} />
-            <label className="field-label" htmlFor="password">{t("密码")}</label>
-            <input disabled={busy} id="password" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required value={password} onChange={(event) => setPassword(event.target.value)} />
-            {mode === 'register' && <p className="field-hint">{t("注册密码需要 12–72 个 UTF-8 字节。")}</p>}
-            {mode === 'register' && <><label className="field-label" htmlFor="registration-code">{t("注册码")}</label><input id="registration-code" autoComplete="off" maxLength={256} required value={registrationCode} disabled={busy} onChange={(event) => setRegistrationCode(event.target.value)} /><p className="field-hint">{t("使用管理员提供的一次性注册码创建账号。")}</p></>}
-            {proofAction.solving && <div className="proof-progress" role="status"><span className="loader" />{t("安全校验进行中，页面仍可操作。")}<button type="button" className="quiet-link" onClick={proofAction.cancel}>{t("取消校验")}</button></div>}
-            {error && <p className="form-error" role="alert">{t(error)}</p>}
-            <button className="button-primary auth-submit" type="submit" disabled={busy}>
-              {busy ? t('请稍等…') : mode === 'login' ? t('登录') : t('注册并开始')} <ArrowRight size={16} />
-            </button>
-          </form>
-          <p className="auth-switch">
-            {mode === 'login' ? t('还没有账号？') : t('已经有账号？')}
-            <button disabled={busy} type="button" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError('') }}>
-              {mode === 'login' ? t('注册') : t('返回登录')}
-            </button>
-          </p>
-          <p className="session-note">{t("登录令牌只保存在当前浏览器会话中，不保存密码。")}</p>
-        </div>
       </div>
+      <main className="auth-window">
+        <header className="auth-header">
+          <span className="auth-app-icon" aria-hidden="true"><Compass size={30} strokeWidth={2.1} /></span>
+          <h1>Play Pair</h1>
+          <p>{mode === 'login' ? t('登录以继续你的出行计划') : t('使用注册码创建账号')}</p>
+        </header>
+
+        <div className="auth-segmented" role="tablist" aria-label={t('账号操作')} onKeyDown={(event) => {
+          if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+          event.preventDefault()
+          const next = mode === 'login' ? 'register' : 'login'
+          switchMode(next)
+          document.getElementById(`auth-tab-${next}`)?.focus()
+        }}>
+          <button type="button" role="tab" id="auth-tab-login" aria-selected={mode === 'login'} aria-controls="auth-form" tabIndex={mode === 'login' ? 0 : -1} disabled={busy} onClick={() => switchMode('login')}>{t('登录')}</button>
+          <button type="button" role="tab" id="auth-tab-register" aria-selected={mode === 'register'} aria-controls="auth-form" tabIndex={mode === 'register' ? 0 : -1} disabled={busy} onClick={() => switchMode('register')}>{t('注册账号')}</button>
+        </div>
+
+        <form id="auth-form" className="auth-form" role="tabpanel" aria-labelledby={mode === 'login' ? 'auth-tab-login' : 'auth-tab-register'} onSubmit={(event) => void submit(event)}>
+          <div className="auth-fields">
+            <div className="auth-field">
+              <Mail size={16} aria-hidden="true" />
+              <label className="sr-only" htmlFor="email">{t("邮箱")}</label>
+              <input disabled={busy} id="email" type="email" autoComplete="email" required placeholder={t('邮箱')} value={email} onChange={(event) => setEmail(event.target.value)} />
+            </div>
+            <div className="auth-field">
+              <LockKeyhole size={16} aria-hidden="true" />
+              <label className="sr-only" htmlFor="password">{t("密码")}</label>
+              <input disabled={busy} id="password" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required placeholder={t('密码')} aria-describedby={mode === 'register' ? 'password-hint' : undefined} value={password} onChange={(event) => setPassword(event.target.value)} />
+            </div>
+            {mode === 'register' && <div className="auth-field">
+              <KeyRound size={16} aria-hidden="true" />
+              <label className="sr-only" htmlFor="registration-code">{t("注册码")}</label>
+              <input id="registration-code" autoComplete="off" maxLength={256} required placeholder={t('注册码')} aria-describedby="registration-code-hint" value={registrationCode} disabled={busy} onChange={(event) => setRegistrationCode(event.target.value)} />
+            </div>}
+          </div>
+          {mode === 'register' && <ul className="auth-hints">
+            <li id="password-hint">{t("注册密码需要 12–72 个 UTF-8 字节。")}</li>
+            <li id="registration-code-hint">{t("使用管理员提供的一次性注册码创建账号。")}</li>
+          </ul>}
+          {proofAction.solving && <div className="proof-progress" role="status"><span className="loader" />{t("安全校验进行中，页面仍可操作。")}<button type="button" className="quiet-link" onClick={proofAction.cancel}>{t("取消校验")}</button></div>}
+          {error && <p className="form-error" role="alert">{t(error)}</p>}
+          <button className="button-primary auth-submit" type="submit" disabled={busy}>
+            {busy ? t('请稍等…') : mode === 'login' ? t('登录') : t('注册并开始')}
+          </button>
+        </form>
+      </main>
+
+      <footer className="auth-footer">
+        {platform.isDesktop ? t('登录状态只在本次打开应用期间保留，不保存密码。') : t('登录令牌只保存在当前浏览器会话中，不保存密码。')}
+      </footer>
     </div>
   )
 }
