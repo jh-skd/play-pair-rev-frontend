@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, Compass, LogOut, Settings2, ShieldCheck, UserRound } from 'lucide-react'
 import type { User } from '../../domain'
@@ -7,10 +7,10 @@ import './SettingsView.css'
 
 type Section = 'profile' | 'security' | 'services'
 
-const categories = [
-  { id: 'profile', title: '个人资料', subtitle: '账号信息与身份', icon: UserRound },
-  { id: 'security', title: '登录与安全', subtitle: '会话和退出', icon: ShieldCheck },
-  { id: 'services', title: '服务能力', subtitle: '规划和账户功能', icon: Compass },
+const sections = [
+  { id: 'profile', title: '个人资料', description: '查看你的账号基本资料与身份信息。', icon: UserRound },
+  { id: 'security', title: '登录与安全', description: '管理当前会话，安全地退出账号。', icon: ShieldCheck },
+  { id: 'services', title: '服务能力', description: '查看当前可用的账号与规划服务。', icon: Compass },
 ] as const
 
 function formatCreatedAt(value: string) {
@@ -18,39 +18,61 @@ function formatCreatedAt(value: string) {
   return Number.isNaN(date.getTime()) ? t('暂不可用') : new Intl.DateTimeFormat(getStoredLocale() === 'en' ? 'en-US' : 'zh-CN', { year: 'numeric', month: 'long', day: 'numeric' }).format(date)
 }
 
+function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return <div className="settings-row"><div className="settings-row-label"><span>{label}</span>{hint && <small>{hint}</small>}</div><div className="settings-row-value">{children}</div></div>
+}
+
 export function SettingsView({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [section, setSection] = useState<Section>('profile')
-  const category = categories.find((item) => item.id === section)!
+  const current = sections.find((item) => item.id === section)!
+  const role = t(user.role === 'admin' ? '管理员' : '普通成员')
 
   return <div className="settings-layout">
-    <aside className="settings-categories">
+    <aside className="settings-nav">
       <Link className="settings-back" to="/"><ArrowLeft size={15} />{t('返回我的出行')}</Link>
-      <div className="settings-categories-heading"><span>PLAY PAIR / SETTINGS</span><h1>{t('设置')}</h1><p>{t('管理你的账户和服务')}</p></div>
-      <nav aria-label={t("设置分类")} className="settings-category-list">
-        <span className="settings-category-label">{t("账户设置")}</span>
-        {categories.map(({ id, title, subtitle, icon: Icon }) => <button key={id} type="button" className={`settings-category ${section === id ? 'active' : ''}`} aria-current={section === id ? 'page' : undefined} onClick={() => setSection(id)}><span className="settings-category-icon"><Icon size={18} /></span><span className="settings-category-copy"><strong>{t(title)}</strong><small>{t(subtitle)}</small></span><ArrowRight size={14} /></button>)}
-        {user.role === 'admin' && <><span className="settings-category-label settings-category-separator">{t('管理工具')}</span><Link className="settings-category" to="/admin"><span className="settings-category-icon"><Settings2 size={18} /></span><span className="settings-category-copy"><strong>{t('管理中心')}</strong><small>{t('AI 配置与注册码')}</small></span><ArrowRight size={14} /></Link></>}
+      <h1>{t('设置')}</h1>
+      <nav aria-label={t('设置分类')}>
+        <span className="settings-nav-group">{t('账户')}</span>
+        {sections.map(({ id, title, icon: Icon }) => <button key={id} type="button" className={`settings-nav-item ${section === id ? 'active' : ''}`} aria-current={section === id ? 'page' : undefined} onClick={() => setSection(id)}><Icon size={16} />{t(title)}</button>)}
+        {user.role === 'admin' && <>
+          <span className="settings-nav-group">{t('管理')}</span>
+          <Link className="settings-nav-item" to="/admin"><Settings2 size={16} />{t('管理中心')}</Link>
+        </>}
       </nav>
-      <div className="settings-identity"><span className="settings-avatar">{user.email.slice(0, 1).toUpperCase()}</span><span><strong>{user.email}</strong><small>{t(user.role === 'admin' ? '管理员' : '普通成员')}</small></span></div>
     </aside>
 
-    <div className="settings-details" key={section}>
-      <header className="settings-details-header"><span>SETTINGS / {t(category.title)}</span><h2>{t(category.title)}</h2><p>{t(section === 'profile' ? '查看你的账号基本资料与身份信息。' : section === 'security' ? '管理当前会话，安全地退出账号。' : '查看当前可用的账号与规划服务。')}</p></header>
-      <div className="settings-section-heading"><strong>{t(section === 'profile' ? '账户概览' : section === 'security' ? '登录状态' : '服务概览')}</strong><span>{section === 'profile' ? '01 / PROFILE' : section === 'security' ? '02 / SECURITY' : '03 / SERVICES'}</span></div>
+    <div className="settings-content" key={section}>
+      <header className="settings-header"><h2>{t(current.title)}</h2><p>{t(current.description)}</p></header>
 
-      {section === 'profile' && <>
-        <section className="settings-card settings-profile"><span className="settings-large-avatar">{user.email.slice(0, 1).toUpperCase()}</span><span><strong>{user.email}</strong><small>{getStoredLocale() === 'en' ? `Joined ${formatCreatedAt(user.created_at)}` : `注册于 ${formatCreatedAt(user.created_at)}`}</small></span><span className="settings-badge">{t(user.role === 'admin' ? '管理员' : '普通成员')}</span></section>
-        <section className="settings-card"><div className="settings-card-title"><div><h3>{t('基本信息')}</h3><p>{t('查看与你的账户相关的信息。')}</p></div><span className="settings-badge">{t('只读')}</span></div><dl className="settings-fields"><div><dt>{t('邮箱地址')}</dt><dd>{user.email}</dd></div><div><dt>{t('账号 ID')}</dt><dd>{user.id}</dd></div><div><dt>{t('注册时间')}</dt><dd>{formatCreatedAt(user.created_at)}</dd></div><div><dt>{t('账号角色')}</dt><dd>{t(user.role === 'admin' ? '管理员' : '普通成员')}</dd></div></dl></section>
-      </>}
+      {section === 'profile' && <section className="settings-group" aria-labelledby="settings-account">
+        <h3 id="settings-account">{t('账户信息')}</h3>
+        <div className="settings-card">
+          <div className="settings-profile"><span className="settings-avatar">{user.email.slice(0, 1).toUpperCase()}</span><span className="settings-profile-copy"><strong>{user.email}</strong><small>{role}</small></span></div>
+          <Row label={t('账号 ID')}><code>{user.id}</code></Row>
+          <Row label={t('注册时间')}>{formatCreatedAt(user.created_at)}</Row>
+        </div>
+        <p className="settings-note">{t('账户信息目前不支持在此修改。')}</p>
+      </section>}
 
-      {section === 'security' && <>
-        <section className="settings-card"><div className="settings-card-title"><div><h3>{t('当前会话')}</h3><p>{t('你正在使用此账户。')}</p></div><span className="settings-online"><i />{t('已登录')}</span></div><dl className="settings-fields"><div><dt>{t('登录账户')}</dt><dd>{user.email}</dd></div><div><dt>{t('认证方式')}</dt><dd>{t('当前设备')}</dd></div></dl></section>
-        <section className="settings-card settings-signout"><div><h3>{t('退出当前会话')}</h3><p>{t('退出后将返回登录页。')}</p></div><button type="button" onClick={onLogout}><LogOut size={15} />{t('退出登录')}</button></section>
-      </>}
+      {section === 'security' && <section className="settings-group" aria-labelledby="settings-session">
+        <h3 id="settings-session">{t('当前会话')}</h3>
+        <div className="settings-card">
+          <Row label={t('登录账户')}>{user.email}</Row>
+          <Row label={t('状态')}><span className="settings-online"><i />{t('已登录')}</span></Row>
+          <Row label={t('认证方式')} hint={t('登录令牌只保存在当前浏览器会话中，不保存密码。')}>{t('当前设备')}</Row>
+          <Row label={t('退出当前会话')} hint={t('退出后将返回登录页。')}><button type="button" className="settings-danger-button" onClick={onLogout}><LogOut size={15} />{t('退出登录')}</button></Row>
+        </div>
+      </section>}
 
-      {section === 'services' && <>
-        <section className="settings-card"><div className="settings-card-title"><div><h3>{t('账号与规划')}</h3><p>{t('在这里查看账户与出行规划相关功能。')}</p></div></div><div className="settings-service-grid"><div><UserRound size={17} /><strong>{t('账号与会话')}</strong><small>{t('注册 · 登录 · 注销')}</small></div><div><Compass size={17} /><strong>{t('个人出行')}</strong><small>{t('创建 · 查看 · AI 讨论')}</small></div><div><ShieldCheck size={17} /><strong>{t('行程发布')}</strong><small>{t('确认细节 · 发布计划')}</small></div>{user.role === 'admin' && <Link to="/admin"><Settings2 size={17} /><strong>{t('管理中心')}</strong><small>{t('注册码 · AI 配置 · 审计')}</small></Link>}</div></section>
-      </>}
+      {section === 'services' && <section className="settings-group" aria-labelledby="settings-features">
+        <h3 id="settings-features">{t('可用功能')}</h3>
+        <div className="settings-card">
+          <Row label={t('账号与会话')}>{t('注册 · 登录 · 注销')}</Row>
+          <Row label={t('个人出行')}>{t('创建 · 查看 · AI 讨论')}</Row>
+          <Row label={t('行程发布')}>{t('确认细节 · 发布计划')}</Row>
+          {user.role === 'admin' && <Row label={t('管理中心')}><Link className="settings-link" to="/admin">{t('注册码 · AI 配置 · 审计')}<ArrowRight size={14} /></Link></Row>}
+        </div>
+      </section>}
     </div>
   </div>
 }
