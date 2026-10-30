@@ -1,12 +1,14 @@
 import { createHash } from 'node:crypto'
 import { test as base, expect, type Route } from '@playwright/test'
 import type { components } from '../../src/api/openapi'
-import { makePlanning, tripA } from './mock-api'
+import { makePlanning, tripA as sharedTripA } from './mock-api'
 
 type Schemas = components['schemas']
 type Call = { method: string; path: string; body: Record<string, unknown> | null }
 const origin = 'http://127.0.0.1:5191'
 const member: Schemas['User'] = { id: 'launch-member', email: 'member@example.test', role: 'member', created_at: '2026-10-01T00:00:00Z' }
+// Owned by the signed-in member so M1 owner-only planning stays in scope (members read the shared plan instead).
+const tripA = { ...sharedTripA, owner_id: member.id }
 const config: Schemas['AIConfig'] = { ai_enabled: true, account_daily: 5, global_daily: 50, model_calls: 4, search_calls: 3, pow_mode: 'registration_only', pow_difficulty_bits: 18 }
 const code = (id: string, state: Schemas['RegistrationCodeState'] = 'available', expires = '2099-10-01T00:00:00Z'): Schemas['RegistrationCode'] => ({ id, state, created_by: 'operator', created_at: '2026-10-01T00:00:00Z', expires_at: expires, ...(state === 'consumed' ? { used_by: member.id } : {}) })
 
@@ -184,7 +186,7 @@ test('registration retains its code and uses a real worker proof after pow_requi
   await page.getByLabel('密码', { exact: true }).fill('test-password-123')
   await page.getByLabel('注册码', { exact: true }).fill('INVITE-ONE')
   await page.getByRole('button', { name: '注册并开始', exact: false }).click()
-  await expect(page.getByRole('button', { name: '创建群聊', exact: true }).first()).toBeVisible()
+  await expect(page.getByRole('navigation', { name: '主导航' })).toBeVisible()
   expect(launch.count('POST', '/pow/challenges')).toBe(1)
   expect(launch.count('POST', '/users')).toBe(2)
 })
@@ -205,7 +207,7 @@ test('AI discussion satisfies a challenge and preserves revision/message payload
   await page.goto('/trips/trip-a')
   await page.getByRole('textbox', { name: '继续讨论群聊' }).fill('安排轻松一点')
   await page.getByRole('button', { name: '发送消息' }).click()
-  await expect(page.getByText('修订 2', { exact: true })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: '继续讨论群聊' })).toHaveValue('')
   expect(launch.count('POST', '/trips/trip-a/messages')).toBe(2)
 })
 
@@ -220,7 +222,7 @@ for (const error of [{ code: 'pow_invalid', status: 400, text: /校验.*失效|�
     await expect(page.getByRole('alert').first()).toContainText(error.text)
     await expect(composer).toHaveValue('不要丢失这条消息')
     expect(launch.count('POST', '/trips/trip-a/messages')).toBe(error.code === 'pow_invalid' ? 3 : 1)
-    await page.getByRole('tab', { name: /^计划/ }).click()
+    await page.getByRole('button', { name: '查看完整计划与假设' }).click()
     await expect(page.getByRole('heading', { name: '杭州两日出行', exact: true })).toBeVisible()
   })
 }
@@ -255,7 +257,7 @@ test('expired challenges are refreshed before a proof is submitted', async ({ pa
   await page.goto('/trips/trip-a')
   await page.getByRole('textbox', { name: '继续讨论群聊' }).fill('刷新校验')
   await page.getByRole('button', { name: '发送消息' }).click()
-  await expect(page.getByText('修订 2', { exact: true })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: '继续讨论群聊' })).toHaveValue('')
   expect(launch.count('POST', '/pow/challenges')).toBe(2)
   expect(launch.count('POST', '/trips/trip-a/messages')).toBe(2)
 })
@@ -314,7 +316,7 @@ test('successful registration followed by login failure retries login without co
   await expect(page.getByLabel('邮箱', { exact: true })).toHaveValue(member.email)
   await expect(page.getByLabel('密码', { exact: true })).toHaveValue('test-password-123')
   await page.getByRole('button', { name: '登录', exact: true }).click()
-  await expect(page.getByRole('button', { name: '创建群聊', exact: true }).first()).toBeVisible()
+  await expect(page.getByRole('navigation', { name: '主导航' })).toBeVisible()
   expect(launch.count('POST', '/users')).toBe(1)
   expect(launch.count('POST', '/sessions')).toBe(2)
 })
@@ -333,13 +335,14 @@ for (const status of [200, 401]) {
     })
     launch.handlers.set('DELETE /sessions/current', async (route) => { await route.fulfill({ status: 204 }) })
     launch.handlers.set('POST /sessions', async (route) => { await route.fulfill({ json: { token: 'account-b-token', expires_at: '2099-01-01T00:00:00Z', user: userB } }) })
-    await page.goto('/')
+    await page.goto('/chats')
     await page.getByRole('button', { name: '刷新列表', exact: true }).click()
     const pending = await requested
     await page.getByRole('button', { name: '退出登录', exact: true }).click()
     await page.getByLabel('邮箱', { exact: true }).fill(userB.email)
     await page.getByLabel('密码', { exact: true }).fill('test-password-123')
     await page.getByRole('button', { name: '登录', exact: true }).click()
+    await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '聊天', exact: true }).click()
     await expect(page.getByRole('navigation', { name: '我的群聊' })).toContainText(tripB.idea)
     const response = page.waitForResponse((item) => item.request() === pending.request())
     await pending.fulfill({ status, json: status === 200 ? { trips: [tripA] } : { error: 'unauthenticated' } })

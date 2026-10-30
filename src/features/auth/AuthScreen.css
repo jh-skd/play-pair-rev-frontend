@@ -11,8 +11,8 @@
 .auth-cloud-a { top:18%; left:9%; width:170px; animation:auth-drift 38s linear infinite alternate; }
 .auth-cloud-b { top:30%; right:6%; width:130px; opacity:.75; animation:auth-drift 46s linear infinite alternate-reverse; }
 .auth-hill { position:absolute; left:-15%; width:130%; border-radius:50% 50% 0 0; }
-.auth-hill-far { bottom:18%; height:42%; background:linear-gradient(180deg,#b9d2b2,#a5c49f); transform:rotate(-4deg); }
-.auth-hill-mid { bottom:4%; height:38%; left:-30%; width:110%; background:linear-gradient(180deg,#9cc093,#86b07f); transform:rotate(5deg); }
+.auth-hill-far { bottom:-10%; height:70%; background:linear-gradient(180deg,#b9d2b2,#a5c49f); transform:rotate(-4deg); }
+.auth-hill-mid { bottom:-20%; height:62%; left:-30%; width:110%; background:linear-gradient(180deg,#9cc093,#86b07f); transform:rotate(5deg); }
 .auth-hill-near { bottom:-16%; height:38%; left:-20%; width:150%; background:linear-gradient(180deg,#7fa776,#6b9563); transform:rotate(-6deg); }
 .auth-route { position:absolute; inset:0; width:100%; height:100%; }
 .auth-route path { fill:none; stroke:#fffefa; stroke-width:3; stroke-linecap:round; stroke-dasharray:2 12; opacity:.85; }

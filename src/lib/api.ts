@@ -17,6 +17,11 @@ type UpdateIdeaBody = paths['/trips/{id}/idea']['put']['requestBody']['content']
 type DiscussBody = paths['/trips/{id}/messages']['post']['requestBody']['content']['application/json']
 type ConfirmBody = paths['/trips/{id}/assumptions']['put']['requestBody']['content']['application/json']
 type PublishBody = paths['/trips/{id}/plan']['post']['requestBody']['content']['application/json']
+type SharedPlan = components['schemas']['SharedPlan']
+type SaveSharedPlanBody = components['schemas']['SaveSharedPlanRequest']
+type CreatedInvitation = components['schemas']['CreatedInvitation']
+type InvitationPreview = components['schemas']['InvitationPreview']
+type AcceptInvitationResponse = components['schemas']['AcceptInvitationResponse']
 
 export interface ApiErrorData {
   status: number
@@ -219,6 +224,31 @@ export class ApiClient {
 
   getPublished(token: string, tripId: string) {
     return this.request<PublishedPlan>(`/trips/${encodeURIComponent(tripId)}/plan`, { token })
+  }
+
+  createInvitation(token: string, tripId: string) {
+    return this.request<CreatedInvitation>(`/trips/${encodeURIComponent(tripId)}/invitations`, { method: 'POST', token, body: {} })
+  }
+
+  revokeInvitation(token: string, tripId: string, invitationId: string) {
+    return this.request<void>(`/trips/${encodeURIComponent(tripId)}/invitations/${encodeURIComponent(invitationId)}`, { method: 'DELETE', token })
+  }
+
+  // Public preview: the invitation credential is the only authorization.
+  previewInvitation(invitationToken: string) {
+    return this.request<InvitationPreview>(`/invitations/${encodeURIComponent(invitationToken)}`)
+  }
+
+  acceptInvitation(token: string, invitationToken: string) {
+    return this.request<AcceptInvitationResponse>(`/invitations/${encodeURIComponent(invitationToken)}/accept`, { method: 'POST', token, body: {} })
+  }
+
+  getSharedPlan(token: string, tripId: string) {
+    return this.request<SharedPlan>(`/trips/${encodeURIComponent(tripId)}/shared-plan`, { token })
+  }
+
+  saveSharedPlan(token: string, tripId: string, body: SaveSharedPlanBody) {
+    return this.request<SharedPlan>(`/trips/${encodeURIComponent(tripId)}/shared-plan`, { method: 'PUT', token, body })
   }
 }
 

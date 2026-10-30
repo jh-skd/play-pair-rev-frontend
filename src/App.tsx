@@ -1,66 +1,60 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { Link, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import {
   ArrowDownToLine,
   ArrowLeft,
   ArrowRight,
+  Images,
+  MapPin,
   PanelLeftClose,
   PanelLeftOpen,
-  Check,
+  RefreshCw,
+  Vote,
+  House,
+  MessagesSquare,
+  ShieldCheck,
   CheckCircle2,
-  CircleHelp,
   Compass,
   FileText,
   KeyRound,
   LockKeyhole,
   LogOut,
   Mail,
-  MessageCircle,
   Plus,
-  Send,
   Settings2,
   Sparkles,
   TriangleAlert,
+  UserPlus,
   X,
 } from 'lucide-react'
-import type { PlanDraft, PlanningState, Trip, User } from './domain'
+import type { PlanDraft, PlanningState, SharedPlan, Trip, User } from './domain'
 import { ApiError, api, getAssumptionIds } from './lib/api'
 import { platform } from './platform/runtime'
 import { saveTextFile } from './platform/save-file'
 import { AdminConsole } from './features/admin/AdminConsole'
 import { SettingsView } from './features/settings/SettingsView'
 import { TripTools } from './features/trip/TripTools'
+import { PlanDetail } from './features/trip/PlanDetail'
+import { WorkbenchResizer } from './features/trip/WorkbenchResizer'
+import { useWorkbenchWidth } from './features/trip/workbench-width'
+import { InviteDialog, type InviteRecord } from './features/shared/InviteDialog'
+import { InvitePage } from './features/shared/InvitePage'
+import { parseInviteToken } from './features/shared/invite-link'
+import { type SharedSaveResult } from './features/shared/SharedPlanEditor'
+import { SharedPlanPanel } from './features/shared/SharedPlanPanel'
+import './features/shared/SharedPlan.css'
 import { useProofAction } from './lib/use-proof-action'
 import { PoWError } from './lib/pow'
 import { getStoredLocale, translate as t } from './i18n'
+import { formatClock, formatDate, formatDateInTimezone, formatDateRange, formatMoney } from './lib/format'
 import { useLocale } from './LocaleProvider'
 import { LanguageSelect } from './LanguageSelect'
 import './App.css'
 import './ui-theme.css'
 import './features/auth/AuthScreen.css'
+import './shell.css'
 
 const SESSION_KEY = 'playpair.m1.session.v1'
-
-function formatDate(value?: string) {
-  if (!value) return t('日期待讨论')
-  const date = new Date(`${value.slice(0, 10)}T12:00:00`)
-  if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat(getStoredLocale() === 'en' ? 'en-US' : 'zh-CN', { month: 'long', day: 'numeric' }).format(date)
-}
-
-function formatDateRange(start?: string, end?: string) {
-  if (!start) return t('时间待讨论')
-  return `${formatDate(start)}${end && end !== start ? ` – ${formatDate(end)}` : ''}`
-}
-
-function formatMoney(value?: number, currency = 'CNY') {
-  if (typeof value !== 'number') return t('待估算')
-  return new Intl.NumberFormat(getStoredLocale() === 'en' ? 'en-US' : 'zh-CN', {
-    style: 'currency',
-    currency,
-    maximumFractionDigits: 0,
-  }).format(value / 100)
-}
 
 function errorText(error: unknown) {
   if (error instanceof PoWError) return error.message
@@ -71,6 +65,15 @@ function errorText(error: unknown) {
     return error.message
   }
   return t('操作未完成，请稍后再试。')
+}
+
+/** Owners keep the private M1 planning state; members only ever see the shared current plan. */
+async function fetchTripState(token: string, tripId: string, userId: string) {
+  const trip = await api.getTrip(token, tripId)
+  if (trip.owner_id !== userId) return { trip, planning: null, shared: await api.getSharedPlan(token, tripId) }
+  const planning = await api.getPlanning(token, tripId)
+  const shared = planning.published ? await api.getSharedPlan(token, tripId) : null
+  return { trip, planning, shared }
 }
 
 function App() {
@@ -97,12 +100,17 @@ function App() {
   const [createError, setCreateError] = useState('')
   const [selectedTrip, setSelectedTrip] = useState<Trip | null>(null)
   const [planning, setPlanning] = useState<PlanningState | null>(null)
+  const [shared, setShared] = useState<SharedPlan | null>(null)
   const [planningTripId, setPlanningTripId] = useState<string | null>(null)
   const [planningError, setPlanningError] = useState('')
   const [planningErrorTripId, setPlanningErrorTripId] = useState<string | null>(null)
   const [toast, setToast] = useState('')
   const [aiDisabled, setAIDisabled] = useState(false)
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [sharedBusy, setSharedBusy] = useState(false)
+  const [listCollapsed, setListCollapsed] = useState(false)
+  // Invitation tokens are shown once by the API, so they live only in memory for this session.
+  const [invitations, setInvitations] = useState<Record<string, InviteRecord[]>>({})
+  const [inviteReturn, setInviteReturn] = useState<string | null>(null)
 
   const openCreateDialog = (trigger: HTMLElement, idea?: string) => {
     createDialogTriggerRef.current = trigger
@@ -167,6 +175,8 @@ function App() {
     setTrips([])
     setSelectedTrip(null)
     setPlanning(null)
+    setShared(null)
+    setInvitations({})
     setSessionRestoreError('')
     navigate('/login', { replace: true })
   }, [navigate])
@@ -249,6 +259,15 @@ function App() {
     const match = location.pathname.match(/^\/trips\/([^/]+)/)
     return match ? decodeURIComponent(match[1]) : null
   }, [location.pathname])
+  const section = activeId || location.pathname === '/chats' ? 'chat'
+    : location.pathname === '/settings' ? 'settings'
+    : location.pathname === '/admin' ? 'admin'
+    : 'home'
+  // The chat icon reopens the last chat instead of always landing on the list.
+  // Scoped to the session token so a different account never inherits it.
+  const [lastTrip, setLastTrip] = useState<{ token: string, id: string } | null>(null)
+  if (activeId && token && (lastTrip?.id !== activeId || lastTrip.token !== token)) setLastTrip({ token, id: activeId })
+  const lastTripId = lastTrip && lastTrip.token === token ? lastTrip.id : null
   const planningContext = useMemo(() => ({ token, activeId }), [token, activeId])
   const currentPlanningContextRef = useRef(planningContext)
   const [busyPlanningContext, setBusyPlanningContext] = useState<typeof planningContext | null>(null)
@@ -263,20 +282,25 @@ function App() {
     return currentPlanningContextRef.current === planningContext
   }
 
+  const userId = user?.id ?? null
+  const inviteMatch = location.pathname.match(/^\/invite\/([^/]+)$/)
+  const inviteToken = inviteMatch ? decodeURIComponent(inviteMatch[1]) : null
   const routeTrip = selectedTrip?.id === activeId ? selectedTrip : null
   const routePlanning = planningTripId === activeId ? planning : null
+  const routeShared = planningTripId === activeId ? shared : null
   const routeError = planningErrorTripId === activeId ? planningError : ''
   const routeLoading = Boolean(activeId) && planningTripId !== activeId && planningErrorTripId !== activeId
 
   useEffect(() => {
-    if (!token || !activeId) return
+    if (!token || !activeId || !userId) return
 
     let active = true
-    void Promise.all([api.getTrip(token, activeId), api.getPlanning(token, activeId)])
-      .then(([trip, state]) => {
+    void fetchTripState(token, activeId, userId)
+      .then(({ trip, planning: state, shared: current }) => {
         if (!active) return
         setSelectedTrip(trip)
         setPlanning(state)
+        setShared(current)
         setPlanningTripId(trip.id)
         setPlanningError('')
         setPlanningErrorTripId(null)
@@ -292,7 +316,7 @@ function App() {
       })
 
     return () => { active = false }
-  }, [activeId, expireIfUnauthorized, token])
+  }, [activeId, expireIfUnauthorized, token, userId])
 
   async function handleSignedIn(nextToken: string, nextUser: User) {
     sessionEpoch.current += 1
@@ -303,7 +327,8 @@ function App() {
     setSessionRestoreError('')
     await loadTrips(nextToken)
     if (epoch !== sessionEpoch.current) return
-    navigate('/', { replace: true })
+    navigate(inviteReturn ?? '/', { replace: true })
+    setInviteReturn(null)
   }
 
   async function createTrip(event: FormEvent<HTMLFormElement>) {
@@ -338,15 +363,16 @@ function App() {
   }
 
   async function refreshPlanning() {
-    if (!token || !activeId) return
+    if (!token || !activeId || !userId) return
     setBusyPlanningContext(planningContext)
     setPlanningError('')
     try {
-      const [trip, state] = await Promise.all([api.getTrip(token, activeId), api.getPlanning(token, activeId)])
+      const { trip, planning: state, shared: current } = await fetchTripState(token, activeId, userId)
       if (!isCurrentPlanningContext()) return
       setSelectedTrip(trip)
       setTrips((current) => current.map((item) => item.id === trip.id ? trip : item))
       setPlanning(state)
+      setShared(current)
       setPlanningTripId(trip.id)
       setPlanningError('')
       setPlanningErrorTripId(null)
@@ -381,10 +407,11 @@ function App() {
         return false
       } else if (error instanceof ApiError && error.status === 503 && error.inputSaved) {
         try {
-          const [trip, state] = await Promise.all([api.getTrip(token, selectedTrip.id), api.getPlanning(token, selectedTrip.id)])
+          const { trip, planning: state, shared: current } = await fetchTripState(token, selectedTrip.id, user!.id)
           if (!isCurrentPlanningContext()) return false
           setSelectedTrip(trip)
           setPlanning(state)
+          setShared(current)
           setPlanningTripId(trip.id)
           setPlanningError('')
           setPlanningErrorTripId(null)
@@ -469,38 +496,140 @@ function App() {
     }
   }
 
+  async function saveSharedPlan(revision: number, plan: PlanDraft, confirmed: string[]): Promise<SharedSaveResult> {
+    if (!token || !selectedTrip || selectedTrip.id !== activeId || sharedBusy) return { ok: false }
+    const tripId = selectedTrip.id
+    setSharedBusy(true)
+    try {
+      const saved = await api.saveSharedPlan(token, tripId, { revision, plan, confirmed_assumptions: confirmed })
+      if (!isCurrentPlanningContext()) return { ok: false }
+      setShared(saved)
+      setSelectedTrip((trip) => trip?.id === tripId ? { ...trip, revision: saved.revision } : trip)
+      setTrips((current) => current.map((trip) => trip.id === tripId ? { ...trip, revision: saved.revision } : trip))
+      setToast(t(`已保存为修订 ${saved.revision}。`))
+      return { ok: true }
+    } catch (error) {
+      if (expireIfUnauthorized(error)) return { ok: false }
+      if (error instanceof ApiError && error.status === 409) {
+        try {
+          const latest = await api.getSharedPlan(token, tripId)
+          if (!isCurrentPlanningContext()) return { ok: false }
+          setShared(latest)
+          // A newer revision makes the editor show the conflict; otherwise an assumption was unconfirmed.
+          return { ok: false, message: latest.revision === revision ? '保存没有成功：还有假设没有确认。请刷新后再试。' : '' }
+        } catch (cause) {
+          if (expireIfUnauthorized(cause)) return { ok: false }
+          return { ok: false, message: '计划刚刚被其他成员修改，但暂时无法载入最新版本。你的修改还在，请稍后再试。' }
+        }
+      }
+      if (error instanceof ApiError && error.status === 422) return { ok: false, message: '服务没有接受这次修改。请检查是否放宽了原有的日期、预算或必去地点，或删除了已记录的需要。' }
+      if (error instanceof ApiError && error.status === 404) return { ok: false, message: '你已经无法访问这次出行。' }
+      return { ok: false, message: errorText(error) }
+    } finally {
+      setSharedBusy(false)
+    }
+  }
+
+  async function createInvitation(tripId: string) {
+    if (!token) return ''
+    try {
+      const created = await api.createInvitation(token, tripId)
+      setInvitations((current) => ({ ...current, [tripId]: [{ ...created, revoked: false }, ...(current[tripId] ?? [])] }))
+      return ''
+    } catch (error) {
+      if (expireIfUnauthorized(error)) return ''
+      if (error instanceof ApiError && error.status === 409) return 'V1 发布后才能邀请朋友。'
+      return errorText(error)
+    }
+  }
+
+  async function revokeInvitation(tripId: string, invitation: InviteRecord) {
+    if (!token) return ''
+    try {
+      await api.revokeInvitation(token, tripId, invitation.id)
+      setInvitations((current) => ({ ...current, [tripId]: (current[tripId] ?? []).map((item) => item.id === invitation.id ? { ...item, revoked: true } : item) }))
+      setToast(t('行程邀请已撤销，已加入的成员不受影响。'))
+      return ''
+    } catch (error) {
+      if (expireIfUnauthorized(error)) return ''
+      return errorText(error)
+    }
+  }
+
+  async function acceptInvitation(invitationToken: string) {
+    if (!token) return ''
+    try {
+      const { trip_id: tripId } = await api.acceptInvitation(token, invitationToken)
+      await loadTrips(token)
+      navigate(`/trips/${encodeURIComponent(tripId)}`)
+      setToast(t('已加入这次出行。'))
+      return ''
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        setInviteReturn(location.pathname)
+        clearSession()
+        return ''
+      }
+      if (error instanceof ApiError && error.status === 404) return '这条行程邀请无效、已过期或已被撤销。请向发起人要一条新的。'
+      return errorText(error)
+    }
+  }
+
+  const knownTrip = (tripId: string) => {
+    const trip = trips.find((item) => item.id === tripId)
+    return trip && user ? { ...trip, owned: trip.owner_id === user.id } : null
+  }
+
   if (!authReady) return <div className="boot-screen" aria-label={t("正在恢复登录状态")}><span className="loader" /></div>
 
   return (
     <>
-      {!token || !user ? (
-        <AuthScreen initialError={sessionRestoreError} onSignedIn={handleSignedIn} />
+      {(!token || !user) && inviteToken ? (
+        <div className="invite-standalone" lang={locale}>
+          <div className="invite-standalone-bar"><span className="brand"><span className="brand-mark"><Compass size={19} strokeWidth={2.2} /></span><span>Play Pair</span></span><LanguageSelect /></div>
+          <InvitePage key={inviteToken} invitationToken={inviteToken} signedIn={false} knownTrip={() => null} onSignIn={() => { setInviteReturn(location.pathname); navigate('/login') }} onAccept={async () => ''} onOpen={() => undefined} />
+        </div>
+      ) : !token || !user ? (
+        <AuthScreen initialError={sessionRestoreError} notice={inviteReturn ? t('登录后会回到行程邀请，确认后再加入。') : ''} onSignedIn={handleSignedIn} />
       ) : (
-        <div className={`app-frame ${location.pathname === '/settings' ? 'settings-route' : ''} ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`} inert={creating}>
-          <aside className="sidebar">
-            <button type="button" className="sidebar-toggle" aria-label={sidebarCollapsed ? t('展开出行列表') : t('收起出行列表')} aria-expanded={!sidebarCollapsed} onClick={() => setSidebarCollapsed((value) => !value)}>{sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}</button>
-            <Link to="/" className="brand" aria-label={t("Play Pair 首页")}>
-              <span className="brand-mark"><Compass size={19} strokeWidth={2.2} /></span>
+        <div className={`app-frame section-${section} ${location.pathname === '/chats' ? 'chat-index' : ''} ${listCollapsed ? 'list-collapsed' : ''}`} inert={creating}>
+          <header className="taskbar">
+            <Link to="/" className="brand taskbar-brand" aria-label={t("Play Pair 首页")}>
+              <span className="brand-mark"><Compass size={18} strokeWidth={2.2} /></span>
               <span>Play Pair</span>
             </Link>
+            <nav className="taskbar-nav" aria-label={t("主导航")}>
+              <Link to="/" className={`taskbar-tab ${section === 'home' ? 'active' : ''}`} aria-label={t("首页")} title={t("首页")} aria-current={section === 'home' ? 'page' : undefined}><House size={18} /><span>{t("首页")}</span></Link>
+              <Link to={section !== 'chat' && lastTripId ? `/trips/${encodeURIComponent(lastTripId)}` : '/chats'} className={`taskbar-tab ${section === 'chat' ? 'active' : ''}`} aria-label={t("聊天")} title={t("聊天")} aria-current={section === 'chat' ? 'page' : undefined}><MessagesSquare size={18} /><span>{t("聊天")}</span></Link>
+              <Link to="/settings" className={`taskbar-tab ${section === 'settings' ? 'active' : ''}`} aria-label={t("设置")} title={t("设置")} aria-current={section === 'settings' ? 'page' : undefined}><Settings2 size={18} /><span>{t("设置")}</span></Link>
+            </nav>
+            <div className="taskbar-tools">
+              {user.role === 'admin' && <Link to="/admin" className={`taskbar-icon taskbar-admin ${section === 'admin' ? 'active' : ''}`} aria-label={t("管理控制台")} title={t("管理控制台")} aria-current={section === 'admin' ? 'page' : undefined}><ShieldCheck size={18} /></Link>}
+              <LanguageSelect className="taskbar-language" />
+              <span className="account-avatar taskbar-avatar" title={user.email} aria-hidden="true">{user.email.slice(0, 1).toUpperCase()}</span>
+              <button className="taskbar-icon" aria-label={t("退出登录")} title={t("退出登录")} onClick={() => void logout()}>
+                <LogOut size={17} />
+              </button>
+            </div>
+          </header>
 
-            <button className="new-trip-button" onClick={(event) => openCreateDialog(event.currentTarget)}>
-              <Plus size={17} />
-              <span>{t("创建群聊")}</span>
-            </button>
-
-            <div className="sidebar-section-label">{t("我的群聊")}</div>
+          <div className="app-body">
+          {section === 'chat' && <button type="button" className="chat-list-toggle" aria-controls="chat-list" aria-expanded={!listCollapsed} aria-label={listCollapsed ? t('展开群聊列表') : t('收起群聊列表')} title={listCollapsed ? t('展开群聊列表') : t('收起群聊列表')} onClick={() => setListCollapsed((value) => !value)}>{listCollapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}</button>}
+          {section === 'chat' && (
+          <aside className="sidebar chat-list" id="chat-list" inert={listCollapsed} aria-hidden={listCollapsed || undefined}>
+            <div className="chat-list-head"><h2>{t("我的群聊")}</h2><span>{trips.length}</span><button type="button" className="chat-list-refresh" aria-label={t('刷新列表')} title={t('刷新列表')} disabled={listBusy} onClick={() => void loadTrips(token)}><RefreshCw size={14} /></button></div>
             <nav className="trip-nav" aria-label={t("我的群聊")}>
-              {trips.map((trip) => (
+              {trips.map((trip, index) => (
                 <Link
                   key={trip.id}
                   to={`/trips/${encodeURIComponent(trip.id)}`}
-                  className={`trip-nav-item ${activeId === trip.id ? 'active' : ''}`}
+                  className={`chat-row ${activeId === trip.id ? 'active' : ''}`}
+                  aria-current={activeId === trip.id ? 'page' : undefined}
                 >
-                  <span className="trip-nav-dot" />
-                  <span className="trip-nav-copy">
-                    <span>{trip.idea}</span>
-                    <small>{formatDate(trip.updated_at)}</small>
+                  <span className={`chat-avatar tint-${index % 4}`} aria-hidden="true">{Array.from(trip.idea.trim())[0] ?? '#'}</span>
+                  <span className="chat-row-copy">
+                    <span className="chat-row-top"><strong>{trip.idea}</strong><time dateTime={trip.updated_at}>{formatDate(trip.updated_at)}</time></span>
+                    <small>{trip.owner_id === user.id ? t('我发起的') : t('已加入')}</small>
                   </span>
                 </Link>
               ))}
@@ -511,32 +640,10 @@ function App() {
               </button>
             )}
             {listError && <p className="sidebar-error" role="alert">{t(listError)}</p>}
-            <div className="sidebar-spacer" />
-
-            <Link to="/settings" className={`settings-nav-link ${location.pathname === '/settings' ? 'active' : ''}`}><Settings2 size={16} />{t("设置")}</Link>
-            {user.role === 'admin' && <Link to="/admin" className="admin-nav-link">{t("管理控制台")}</Link>}
-            <div className="account-row">
-              <span className="account-avatar">{user.email.slice(0, 1).toUpperCase()}</span>
-              <span className="account-email">{user.email}</span>
-              <button className="icon-button subtle" aria-label={t("退出登录")} title={t("退出登录")} onClick={() => void logout()}>
-                <LogOut size={16} />
-              </button>
-            </div>
-            <div className="platform-line">{platform.isDesktop ? t('桌面版') : t('网页版')}</div>
           </aside>
+          )}
 
           <main className="main-area" lang={locale}>
-            <header className="topbar">
-              <div className="breadcrumb">
-                <span>{location.pathname === '/admin' ? t('管理控制台') : location.pathname === '/settings' ? t('设置') : t('出行规划')}</span>
-                {activeId && selectedTrip && <><span className="breadcrumb-slash">/</span><span className="breadcrumb-current">{selectedTrip.idea}</span></>}
-              </div>
-              <div className="topbar-tools">
-                <LanguageSelect />
-                <div className="service-state">{t("你的出行工作台")}</div>
-              </div>
-            </header>
-
             <Routes>
               <Route path="/settings" element={<SettingsView user={user} onLogout={() => void logout()} />} />
               <Route path="/admin" element={user.role === 'admin'
@@ -545,18 +652,42 @@ function App() {
               <Route path="/" element={(
                 <HomeView
                   email={user.email}
-                  trips={trips}
-                  busy={listBusy}
+                  onJoin={(invitation) => navigate(`/invite/${encodeURIComponent(invitation)}`)}
                   onCreate={openCreateDialog}
-                  onOpen={(trip) => navigate(`/trips/${encodeURIComponent(trip.id)}`)}
-                  onRefresh={() => void loadTrips(token)}
                 />
+              )} />
+              <Route path="/invite/:token" element={inviteToken ? (
+                <InvitePage
+                  key={inviteToken}
+                  invitationToken={inviteToken}
+                  signedIn
+                  knownTrip={knownTrip}
+                  onSignIn={() => undefined}
+                  onAccept={() => acceptInvitation(inviteToken)}
+                  onOpen={(tripId) => navigate(`/trips/${encodeURIComponent(tripId)}`)}
+                />
+              ) : null} />
+              <Route path="/chats" element={(
+                <section className="home-view chats-empty">
+                  <MessagesSquare size={28} />
+                  <h1>{trips.length ? t('选择一个群聊') : t('还没有群聊')}</h1>
+                  <p>{trips.length ? t('从左侧列表打开一个群聊，继续和大家讨论。') : t('在首页创建群聊，或通过朋友的邀请加入。')}</p>
+                  {!trips.length && <Link className="text-action" to="/">{t('去首页创建或加入群聊')}<ArrowRight size={16} /></Link>}
+                </section>
               )} />
               <Route path="/trips/:tripId" element={(
                 <TripView
                   key={activeId ?? 'trip'}
                   trip={routeTrip}
                   planning={routePlanning}
+                  shared={routeShared}
+                  userId={user.id}
+                  selfInitial={user.email.slice(0, 1).toUpperCase()}
+                  sharedBusy={sharedBusy}
+                  onSaveShared={saveSharedPlan}
+                  invitations={activeId ? invitations[activeId] ?? [] : []}
+                  onCreateInvitation={() => activeId ? createInvitation(activeId) : Promise.resolve('')}
+                  onRevokeInvitation={(invitation) => activeId ? revokeInvitation(activeId, invitation) : Promise.resolve('')}
                   loading={planningBusy || routeLoading}
                   error={routeError}
                   onRefresh={() => void refreshPlanning()}
@@ -569,9 +700,10 @@ function App() {
                   onCancelProof={proofAction.cancel}
                 />
               )} />
-              <Route path="*" element={<HomeView email={user.email} trips={trips} busy={listBusy} onCreate={openCreateDialog} onOpen={(trip) => navigate(`/trips/${encodeURIComponent(trip.id)}`)} onRefresh={() => void loadTrips(token)} />} />
+              <Route path="*" element={<HomeView email={user.email} onJoin={(invitation) => navigate(`/invite/${encodeURIComponent(invitation)}`)} onCreate={openCreateDialog} />} />
             </Routes>
           </main>
+          </div>
         </div>
       )}
 
@@ -616,7 +748,7 @@ function App() {
   )
 }
 
-function AuthScreen({ onSignedIn, initialError }: { onSignedIn: (token: string, user: User) => Promise<void>; initialError: string }) {
+function AuthScreen({ onSignedIn, initialError, notice }: { onSignedIn: (token: string, user: User) => Promise<void>; initialError: string; notice: string }) {
   const [mode, setMode] = useState<'login' | 'register'>('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -683,6 +815,7 @@ function AuthScreen({ onSignedIn, initialError }: { onSignedIn: (token: string, 
           <span className="auth-app-icon" aria-hidden="true"><Compass size={30} strokeWidth={2.1} /></span>
           <h1>Play Pair</h1>
           <p>{mode === 'login' ? t('登录以继续你的出行计划') : t('使用注册码创建账号')}</p>
+          {notice && <p className="auth-notice" role="status">{notice}</p>}
         </header>
 
         <div className="auth-segmented" role="tablist" aria-label={t('账号操作')} onKeyDown={(event) => {
@@ -735,20 +868,26 @@ function AuthScreen({ onSignedIn, initialError }: { onSignedIn: (token: string, 
 
 function HomeView({
   email,
-  trips,
-  busy,
+  onJoin,
   onCreate,
-  onOpen,
-  onRefresh,
 }: {
   email: string
-  trips: Trip[]
-  busy: boolean
+  onJoin: (invitationToken: string) => void
   onCreate: (trigger: HTMLElement, idea?: string) => void
-  onOpen: (trip: Trip) => void
-  onRefresh: () => void
 }) {
   const [idea, setIdea] = useState('')
+  const [joinText, setJoinText] = useState('')
+  const [joinError, setJoinError] = useState('')
+  function join(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const invitation = parseInviteToken(joinText)
+    if (!invitation) {
+      setJoinError(t('没有识别出行程邀请，请粘贴完整的邀请链接。'))
+      return
+    }
+    setJoinError('')
+    onJoin(invitation)
+  }
   return (
     <section className="home-view">
       <div className="home-intro">
@@ -765,40 +904,30 @@ function HomeView({
           </div>
         </div>
       </div>
+      <div className="home-actions">
+        <section className="home-action-card" aria-labelledby="home-create-title">
+          <span className="home-action-icon"><Plus size={18} /></span>
+          <div className="home-action-copy">
+            <h2 id="home-create-title">{t('创建群聊')}</h2>
+            <p>{t('发起一次出行讨论，和 AI 一起完善计划。')}</p>
+          </div>
+          <button type="button" className="button-primary" onClick={(event) => onCreate(event.currentTarget, idea.trim() || undefined)}><Plus size={16} />{t('创建群聊')}</button>
+        </section>
+        <form className="home-action-card home-join" onSubmit={join} aria-labelledby="home-join-title">
+          <span className="home-action-icon"><UserPlus size={18} /></span>
+          <div className="home-action-copy">
+            <h2 id="home-join-title">{t('加入群聊')}</h2>
+            <label htmlFor="join-invite">{t('通过行程邀请加入')}</label>
+          </div>
+          <div className="home-join-row">
+            <input id="join-invite" value={joinText} autoComplete="off" spellCheck={false} aria-invalid={Boolean(joinError)} aria-describedby={joinError ? 'join-invite-error' : undefined} onChange={(event) => { setJoinText(event.target.value); setJoinError('') }} placeholder={t('粘贴朋友发来的邀请链接')} />
+            <button type="submit" className="button-secondary" disabled={!joinText.trim()}>{t('查看邀请')}</button>
+          </div>
+          {joinError && <p id="join-invite-error" className="form-error" role="alert">{joinError}</p>}
+        </form>
+      </div>
       <p className="home-private-note">{getStoredLocale() === 'en' ? `${email}'s trip space` : `${email} 的出行空间`}</p>
 
-      {trips.length === 0 ? (
-        <div className="empty-overview">
-          <div className="empty-copy">
-            <span className="empty-icon"><Sparkles size={20} /></span>
-            <span className="eyebrow">{t("从一句话开始")}</span>
-            <h2>{t("周末想去哪？")}</h2>
-            <p>{t("把目的地、时间或一点模糊的念头写下来。后面可以慢慢补齐。")}</p>
-            <button className="text-action" onClick={(event) => onCreate(event.currentTarget)}>{t("写下第一个点子 ")}<ArrowRight size={16} /></button>
-          </div>
-          <div className="empty-image">
-            <img src="/assets/friends-outdoors.jpg" alt={t("朋友们在户外分享周末时光")} />
-            <span>{t("氛围示意 · 非具体目的地")}</span>
-          </div>
-        </div>
-      ) : (
-        <div className="trip-overview-section">
-          <div className="section-heading">
-            <div><h2>{t("最近的群聊")}</h2><span>{trips.length} {t("个群聊")}</span></div>
-            <button className="quiet-link" onClick={onRefresh} disabled={busy}>{busy ? t('刷新中…') : t('刷新列表')}</button>
-          </div>
-          <div className="trip-list">
-            {trips.map((trip, index) => (
-              <button className="trip-row" key={trip.id} onClick={() => onOpen(trip)}>
-                <span className={`trip-row-icon tint-${index % 4}`}><Compass size={18} /></span>
-                <span className="trip-row-main"><strong>{trip.idea}</strong><small>{t("修订 ")}{trip.revision} {t(" · 更新于 ")}{formatDate(trip.updated_at)}</small></span>
-                <span className="trip-row-state">{t("继续规划")}</span>
-                <ArrowRight className="trip-row-arrow" size={17} />
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
     </section>
   )
 }
@@ -806,6 +935,14 @@ function HomeView({
 function TripView({
   trip,
   planning,
+  shared,
+  userId,
+  selfInitial,
+  sharedBusy,
+  onSaveShared,
+  invitations,
+  onCreateInvitation,
+  onRevokeInvitation,
   loading,
   error,
   onRefresh,
@@ -819,6 +956,14 @@ function TripView({
 }: {
   trip: Trip | null
   planning: PlanningState | null
+  shared: SharedPlan | null
+  userId: string
+  selfInitial: string
+  sharedBusy: boolean
+  onSaveShared: (revision: number, plan: PlanDraft, confirmed: string[]) => Promise<SharedSaveResult>
+  invitations: InviteRecord[]
+  onCreateInvitation: () => Promise<string>
+  onRevokeInvitation: (invitation: InviteRecord) => Promise<string>
   loading: boolean
   error: string
   onRefresh: () => void
@@ -833,8 +978,11 @@ function TripView({
   const [tab, setTab] = useState<'discussion' | 'plan'>('discussion')
   const [message, setMessage] = useState('')
   const sendingRef = useRef(false)
+  const [inviting, setInviting] = useState(false)
+  const [workbenchWidth, setWorkbenchWidth] = useWorkbenchWidth()
+  const workbenchStyle = { '--workbench': `${workbenchWidth}px` } as CSSProperties
 
-  const draft = planning?.published?.plan ?? planning?.draft ?? null
+  const draft = shared?.plan ?? planning?.published?.plan ?? planning?.draft ?? null
   const assumptionIds = getAssumptionIds(planning?.draft ?? null)
   const confirmed = new Set(planning?.confirmed_assumptions ?? [])
   const allAssumptionsConfirmed = assumptionIds.every((id) => confirmed.has(id))
@@ -853,29 +1001,31 @@ function TripView({
     }
   }
 
-  function handleWorkspaceTabKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
-    const order = ['discussion', 'plan'] as const
-    const currentIndex = event.currentTarget.id === 'plan-tab' ? 1 : 0
-    const nextIndex = event.key === 'ArrowRight'
-      ? (currentIndex + 1) % order.length
-      : event.key === 'ArrowLeft'
-        ? (currentIndex - 1 + order.length) % order.length
-        : event.key === 'Home'
-          ? 0
-          : event.key === 'End'
-            ? order.length - 1
-            : -1
-    if (nextIndex < 0) return
-    event.preventDefault()
-    const nextTab = order[nextIndex]
-    setTab(nextTab)
-    document.getElementById(`${nextTab}-tab`)?.focus()
+  const backToChatRef = useRef<HTMLButtonElement>(null)
+
+  function suggestPlace() {
+    setMessage((current) => current.trim() ? current : t('我想添加一个地点：'))
+    document.getElementById('message')?.focus()
+  }
+  const memberScrollRef = useRef<HTMLDivElement>(null)
+  const planReturnRef = useRef<HTMLElement | null>(null)
+
+  function openPlan() {
+    planReturnRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    setTab('plan')
+    requestAnimationFrame(() => backToChatRef.current?.focus())
+  }
+
+  function closePlan() {
+    setTab('discussion')
+    requestAnimationFrame(() => planReturnRef.current?.isConnected ? planReturnRef.current.focus() : document.getElementById('message')?.focus())
   }
 
   async function exportPlan() {
-    if (!planning?.published) return
-      const content = renderPlanMarkdown(planning.published.plan)
-    const safeTitle = (planning.published.plan.title || t('Play Pair-出行计划')).replace(/[\\/:*?"<>|]/g, '-').slice(0, 60)
+    const plan = shared?.plan ?? planning?.published?.plan
+    if (!plan) return
+    const content = renderPlanMarkdown(plan)
+    const safeTitle = (plan.title || t('Play Pair-出行计划')).replace(/[\\/:*?"<>|]/g, '-').slice(0, 60)
     try {
       const saved = await saveTextFile(`${safeTitle}.md`, content)
       if (saved) onToast(t('计划已导出。'))
@@ -884,220 +1034,108 @@ function TripView({
     }
   }
 
-  if (loading && !planning) return <div className="route-loading"><span className="loader" /><span>{t("正在载入这次出行…")}</span></div>
-  if (error && !planning) return <div className="route-error"><TriangleAlert size={20} /><p>{t(error)}</p><button className="button-secondary" onClick={onRefresh}>{t("重新载入")}</button></div>
-  if (!trip || !planning) return <div className="route-loading">{t("正在载入…")}</div>
+  if (loading && !planning && !shared) return <div className="route-loading"><span className="loader" /><span>{t("正在载入这次出行…")}</span></div>
+  if (error && !planning && !shared) return <div className="route-error"><TriangleAlert size={20} /><p>{t(error)}</p><button className="button-secondary" onClick={onRefresh}>{t("重新载入")}</button></div>
+  if (!trip || (!planning && !shared)) return <div className="route-loading">{t("正在载入…")}</div>
 
-  return (
-    <section className={`trip-view ${tab === 'discussion' ? 'discussion-active' : ''}`}>
-      <div className="trip-title-block">
-        <div className="trip-title-copy">
-          <Link className="back-link" to="/"><ArrowLeft size={15} />{t("全部出行")}</Link>
-          <h1>{planning.published?.plan.title || trip.idea}</h1>
-          <div className="trip-subline"><span>{t("修订 ")}{planning.revision}</span><span className="dot-separator">·</span><span>{planning.published ? t('V1 已发布，只读') : t('点子规划中')}</span></div>
-        </div>
-      </div>
-
-      {error && <div className="inline-error" role="alert"><TriangleAlert size={17} /><span>{t(error)}</span><button className="inline-retry" onClick={onRefresh}>{t("刷新状态")}</button></div>}
-
-      <div className="workspace-toolbar">
-        <div className="workspace-tabs" role="tablist" aria-label={t("出行工作区")}>
-          <button id="discussion-tab" type="button" role="tab" aria-controls="discussion-panel" aria-selected={tab === 'discussion'} tabIndex={tab === 'discussion' ? 0 : -1} className={tab === 'discussion' ? 'selected' : ''} onClick={() => setTab('discussion')} onKeyDown={handleWorkspaceTabKeyDown}><MessageCircle size={16} />{t("讨论")}</button>
-          <button id="plan-tab" type="button" role="tab" aria-controls="plan-panel" aria-selected={tab === 'plan'} tabIndex={tab === 'plan' ? 0 : -1} className={tab === 'plan' ? 'selected' : ''} onClick={() => setTab('plan')} onKeyDown={handleWorkspaceTabKeyDown}><FileText size={16} />{t("计划 ")}<span className={`tab-count ${problems.length ? 'warning' : ''}`}>{planning.published ? 'V1' : problems.length || t('草稿')}</span></button>
-        </div>
-        {planning.published && <button className="export-button" onClick={() => void exportPlan()}><ArrowDownToLine size={16} />{t("导出")}</button>}
-      </div>
-
-      <div className="workspace-panel" id="discussion-panel" role="tabpanel" aria-labelledby="discussion-tab" tabIndex={0} hidden={tab !== 'discussion'}>
-        <div className="discussion-layout">
-          <div className="discussion-column">
-            <div className="discussion-head"><div><span className="discussion-kicker">{t("群聊 · 出行规划")}</span><h2>{trip.idea}</h2><p>{t("你和 Play Pair 助手一起，把想法聊成可执行的行程。")}</p></div><span className="discussion-status"><i />{t("进行中")}</span></div>
-            <div className="idea-origin"><span className="idea-label">{t("群聊主题")}</span><p>{trip.idea}</p><small>{t("创建于 ")}{formatDate(trip.created_at)}{t(" · 当前为你与 AI 的出行讨论")}</small></div>
-            <div className="conversation" aria-live="polite">
-              {planning.messages.length === 0 ? (
-                <div className="conversation-start"><span className="assistant-avatar"><Sparkles size={17} /></span><div><strong>{t("计划从点子开始")}</strong><p>{t("告诉我时间、同行的人、预算或担心的事。还没确定的部分，也可以先留空。")}</p></div></div>
-              ) : planning.messages.map((item, index) => (
-                <article className={`message ${item.role}`} key={`${planning.revision}-${index}`}>
-                  {item.role === 'assistant' && <span className="assistant-avatar"><Sparkles size={15} /></span>}
-                  <div className="message-body"><div className="message-role">{item.role === 'assistant' ? 'Play Pair' : t('你')}</div><p>{item.content}</p></div>
-                </article>
-              ))}
-              {loading && !solving && <div className="thinking-row"><span className="typing-dots"><i /><i /><i /></span><span>{t("正在整理这次出行…")}</span></div>}
+  const exportButton = <button className="export-button" onClick={() => void exportPlan()}><ArrowDownToLine size={16} />{t("导出")}</button>
+  if (!planning && shared) {
+    // Members joined through an invitation: no access to the owner's private M1 discussion.
+    return (
+      <section className="trip-view chat-window member-trip-view" style={workbenchStyle}>
+        <div className="chat-column">
+          <div className="chat-pane">
+            <header className="chat-head">
+              <Link className="chat-back" to="/chats" aria-label={t('返回群聊列表')}><ArrowLeft size={18} /></Link>
+              <div className="chat-head-copy">
+                <h1>{shared.plan.title || trip.idea}</h1>
+                <div className="trip-subline"><span>{t("修订 ")}{shared.revision}</span><span className="dot-separator">·</span><span>{t('你是这次出行的成员')}</span></div>
+              </div>
+              {exportButton}
+            </header>
+            {error && <div className="inline-error" role="alert"><TriangleAlert size={17} /><span>{t(error)}</span><button className="inline-retry" onClick={onRefresh}>{t("刷新状态")}</button></div>}
+            <div className="plan-scroll" ref={memberScrollRef}>
+              <p className="shared-member-note">{t('发起人与 AI 的初版讨论不会对成员显示。')}</p>
+              <SharedPlanPanel shared={shared} userId={userId} ownerId={trip.owner_id} busy={sharedBusy} loading={loading} onSave={onSaveShared} onRefresh={onRefresh} />
             </div>
-            {aiDisabled && !planning.published && <p className="proof-progress" role="status">{t("AI 讨论已暂停。你仍可查看计划和确认假设；恢复后可再次发送。")}</p>}
-            {solving && <div className="proof-progress" role="status"><span className="loader" />{t("安全校验进行中，页面仍可操作。")}<button type="button" className="quiet-link" onClick={onCancelProof}>{t("取消校验")}</button></div>}
-            {planning.published && <div className="published-banner"><CheckCircle2 size={17} /><span>{t("V1 已发布，当前计划已锁定为只读。")}</span><button onClick={() => setTab('plan')}>{t("查看计划")}</button></div>}
-            {!planning.published && (
-              <form className="composer" onSubmit={(event) => { event.preventDefault(); void submitMessage() }}>
-                <label className="sr-only" htmlFor="message">{t("继续讨论群聊")}</label>
-                <textarea id="message" rows={3} maxLength={4000} value={message} onChange={(event) => setMessage(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); void submitMessage() } }} placeholder={t("在群聊里补充想法…")} />
-                <div className="composer-foot"><span>{t("Enter 发送 · Shift + Enter 换行")}</span><button type="submit" className="send-button" aria-label={t("发送消息")} disabled={!message.trim() || loading}><Send size={17} /></button></div>
-              </form>
-            )}
           </div>
-          <TripTools key={trip.id} draft={draft} published={Boolean(planning.published)} problems={problems} summary={{ destination: draft?.destinations.join(getStoredLocale() === 'en' ? ', ' : '、') || t('待讨论'), date: formatDateRange(draft?.start_date, draft?.end_date), budget: draft?.budget ? formatMoney(draft.budget.total_minor, draft.budget.currency) : t('待估算') }} onOpenPlan={() => setTab('plan')} onSuggestPlace={() => { setMessage(t('我想添加一个地点：')); document.getElementById('message')?.focus() }} />
         </div>
-      </div>
-      <div className="workspace-panel" id="plan-panel" role="tabpanel" aria-labelledby="plan-tab" tabIndex={0} hidden={tab !== 'plan'}>
-        <div className="plan-page">
-          <div className="plan-page-head"><div><span className="eyebrow">{planning.published ? t(`V${planning.published.number} · 已发布`) : t('当前草稿')}</span><h2>{draft?.title || t('行程计划')}</h2><p>{draft ? [draft.destinations.join(getStoredLocale() === 'en' ? ', ' : '、') || t('目的地待讨论'), formatDateRange(draft.start_date, draft.end_date), draft.timezone].filter(Boolean).join(' · ') : t('先在讨论里聊出大致方向。')}{planning.published ? t(` · 发布于 ${formatDate(planning.published.published_at)}`) : ''}</p></div>{planning.published && <span className="readonly-tag"><CheckCircle2 size={15} />{t("只读计划")}</span>}</div>
-          {!draft ? <div className="plan-empty"><FileText size={22} /><p>{t("AI 还没有形成计划草稿。")}</p><button className="text-action" onClick={() => setTab('discussion')}>{t("回到讨论 ")}<ArrowRight size={15} /></button></div> : (
-            <PlanDetail
-              draft={draft}
-              problems={planning.published ? [] : problems}
-              confirmed={confirmed}
-              readOnly={Boolean(planning.published)}
-              busy={loading}
-              canPublish={canPublish}
-              onConfirm={onConfirm}
-              onPublish={onPublish}
-            />
-          )}
-        </div>
-      </div>
-    </section>
-  )
-}
-
-function MetaRow({ label, value }: { label: string; value: string }) {
-  return <div className="meta-row"><span>{label}</span><strong>{value}</strong></div>
-}
-
-function PlanDetail({
-  draft,
-  problems,
-  confirmed,
-  readOnly,
-  busy,
-  canPublish,
-  onConfirm,
-  onPublish,
-}: {
-  draft: PlanDraft
-  problems: string[]
-  confirmed: Set<string>
-  readOnly: boolean
-  busy: boolean
-  canPublish: boolean
-  onConfirm: (ids: string[]) => void
-  onPublish: () => void
-}) {
-  const assumptionIds = draft.assumptions?.map((item) => item.id) ?? []
-  const additionalUnresolved = draft.unresolved.filter((item) => !problems.includes(item))
-  const pendingFacts = (draft.facts ?? []).filter((fact) => fact.pending)
-  const verifiedFacts = (draft.facts ?? []).filter((fact) => !fact.pending)
-  const moreDetailsCount = Number(Boolean(draft.constraints)) + draft.requirements.length + verifiedFacts.length + (draft.sources?.length ?? 0)
-
-  function toggleAssumption(id: string) {
-    const next = new Set(confirmed)
-    if (next.has(id)) next.delete(id)
-    else next.add(id)
-    onConfirm([...next])
+        <WorkbenchResizer width={workbenchWidth} onResize={setWorkbenchWidth} />
+        <TripTools key={trip.id} draft={shared.plan} published problems={[]} onOpenPlan={() => memberScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })} onSuggestPlace={() => undefined} />
+      </section>
+    )
   }
+  if (!planning) return <div className="route-loading">{t("正在载入…")}</div>
 
   return (
-    <div className="plan-detail">
-      {problems.length > 0 && (
-        <section className="plan-section problems-section">
-          <div className="plan-section-title"><span className="section-symbol danger"><TriangleAlert size={16} /></span><div><h3>{t("还需要补充")}</h3><p>{t("这些事项处理后才能发布 V1。")}</p></div></div>
-          <ul className="problem-list">{problems.map((problem, index) => <li key={`${index}-${problem}`}>{problem}</li>)}</ul>
-        </section>
-      )}
-      <section className="plan-section">
-        <div className="plan-section-title"><span className="section-symbol blue"><Compass size={16} /></span><div><h3>{t("行程安排")}</h3><p>{draft.timezone || t('时区待确定')}{typeof draft.participants === 'number' ? ` · ${draft.participants} 人` : ''}</p></div></div>
-        {(draft.activities?.length ?? 0) > 0 ? (
-          <div className="activity-list">
-            {draft.activities?.map((activity, index) => (
-              <article className="activity-row" key={`${activity.start}-${index}`}>
-                <div className="activity-time"><strong>{formatClock(activity.start, draft.timezone)}–{formatClock(activity.end, draft.timezone)}</strong><span>{formatActivityDateRange(activity.start, activity.end, draft.timezone)}</span></div>
-                <span className="activity-stem" />
-                <div className="activity-info"><h4>{activity.location}</h4><p>{activity.description}</p><small>{activity.transport}</small></div>
+    <section className="trip-view chat-window" style={workbenchStyle}>
+      <div className="chat-column">
+        <div className="chat-pane" id="discussion-panel" hidden={tab !== 'discussion'}>
+          <header className="chat-head">
+            <Link className="chat-back" to="/chats" aria-label={t('返回群聊列表')}><ArrowLeft size={18} /></Link>
+            <div className="chat-head-copy">
+              <h1>{planning.published?.plan.title || trip.idea}</h1>
+              <div className="trip-subline"><span>{t("修订 ")}{shared?.revision ?? planning.revision}</span><span className="dot-separator">·</span><span>{planning.published ? t('V1 已发布') : t('AI 规划中')}</span></div>
+            </div>
+          </header>
+          {error && <div className="inline-error" role="alert"><TriangleAlert size={17} /><span>{t(error)}</span><button className="inline-retry" onClick={onRefresh}>{t("刷新状态")}</button></div>}
+          <div className="conversation" aria-live="polite">
+            {planning.messages.length === 0 ? (
+              <div className="conversation-start"><span className="assistant-avatar"><Sparkles size={17} /></span><div><strong>{t("计划从点子开始")}</strong><p>{t("告诉我时间、同行的人、预算或担心的事。还没确定的部分，也可以先留空。")}</p></div></div>
+            ) : planning.messages.map((item, index) => (
+              <article className={`message ${item.role}`} key={`${planning.revision}-${index}`}>
+                {item.role === 'assistant' ? <span className="assistant-avatar" aria-hidden="true"><Sparkles size={17} /></span> : <span className="self-avatar" aria-hidden="true">{selfInitial}</span>}
+                <div className="message-body"><span className="sr-only">{item.role === 'assistant' ? 'Play Pair' : t('你')}</span><p>{item.content}</p></div>
               </article>
             ))}
+            {loading && !solving && <div className="thinking-row"><span className="typing-dots"><i /><i /><i /></span><span>{t("正在整理这次出行…")}</span></div>}
           </div>
-        ) : <p className="muted-copy">{t("每日安排还没有补齐。")}</p>}
-        {draft.lodging_needed === true && <div className="stay-summary"><strong>{t("住宿安排")}</strong>{draft.lodging.length ? draft.lodging.map((stay) => <span key={`${stay.place}-${stay.check_in}`}>{stay.place} · {formatDate(stay.check_in)} – {formatDate(stay.check_out)}</span>) : <span>{t("地点待确定")}</span>}</div>}
-      </section>
-
-      <div className="plan-two-col">
-        <section className="plan-section">
-          <div className="plan-section-title"><span className="section-symbol green"><FileText size={16} /></span><div><h3>{t("预算")}</h3><p>{draft.budget?.currency || t('币种待确认')}</p></div></div>
-          <strong className="budget-total">{formatMoney(draft.budget?.total_minor, draft.budget?.currency)}</strong>
-          {draft.budget?.items?.map((item, index) => <div className="budget-item" key={`${item.label}-${index}`}><span>{item.label}</span><span>{formatMoney(item.amount_minor, draft.budget?.currency)}</span></div>)}
-        </section>
-        <section className="plan-section">
-          <div className="plan-section-title"><span className="section-symbol lavender"><CircleHelp size={16} /></span><div><h3>{t("尚未确定")}</h3><p>{t("出发前需要确认的信息")}</p></div></div>
-          {additionalUnresolved.length > 0 ? <ul className="plain-list">{additionalUnresolved.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}</ul> : <p className="muted-copy">{t("目前没有额外未解决事项。")}</p>}
+          {aiDisabled && !planning.published && <p className="proof-progress" role="status">{t("AI 讨论已暂停。你仍可查看计划和确认假设；恢复后可再次发送。")}</p>}
+          {solving && <div className="proof-progress" role="status"><span className="loader" />{t("安全校验进行中，页面仍可操作。")}<button type="button" className="quiet-link" onClick={onCancelProof}>{t("取消校验")}</button></div>}
+          {planning.published && <div className="published-banner"><CheckCircle2 size={17} /><span>{t("V1 已发布，AI 讨论已结束。之后的修改在“计划”里和成员一起编辑。")}</span><div className="published-actions"><button type="button" className="banner-link" onClick={() => openPlan()}>{t("查看计划")}</button>{exportButton}<button type="button" className="button-primary invite-open" onClick={() => setInviting(true)}><UserPlus size={16} />{t('邀请朋友')}</button></div></div>}
+          {!planning.published && (
+            <form className="composer" onSubmit={(event) => { event.preventDefault(); void submitMessage() }}>
+              <div className="composer-tools" role="toolbar" aria-label={t('聊天工具')}>
+                <button type="button" className="composer-tool unavailable" title={t('群相册暂未开放')} aria-description={t('群相册暂未开放')} onClick={() => onToast(t('群相册暂未开放：后端还没有照片存储，接入后会在这里上传和查看。'))}><Images size={18} /><span>{t('群相册')}</span></button>
+                <button type="button" className="composer-tool unavailable" title={t('投票暂未开放')} aria-description={t('投票暂未开放')} onClick={() => onToast(t('投票暂未开放：多人共同决定属于后续模块，开放后会在这里发起。'))}><Vote size={18} /><span>{t('发起投票')}</span></button>
+                <button type="button" className="composer-tool" onClick={suggestPlace}><MapPin size={18} /><span>{t('添加地点')}</span></button>
+              </div>
+              <label className="sr-only" htmlFor="message">{t("继续讨论群聊")}</label>
+              <textarea id="message" rows={4} maxLength={4000} value={message} onChange={(event) => setMessage(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); void submitMessage() } }} placeholder={t("在群聊里补充想法…")} />
+              <div className="composer-foot"><span>{t("Enter 发送 · Shift + Enter 换行")}</span><button type="submit" className="send-button" aria-label={t("发送消息")} disabled={!message.trim() || loading}>{t('发送')}</button></div>
+            </form>
+          )}
+        </div>
+        <section className="chat-pane plan-pane" id="plan-panel" aria-label={t('计划')} hidden={tab !== 'plan'}>
+          <header className="chat-head">
+            <button ref={backToChatRef} type="button" className="back-link" onClick={closePlan}><ArrowLeft size={15} />{t('返回聊天')}</button>
+            <div className="chat-head-copy"><strong>{t('计划')}</strong></div>
+            {planning.published && exportButton}
+          </header>
+          <div className="plan-scroll">
+          {shared ? <SharedPlanPanel shared={shared} userId={userId} ownerId={trip.owner_id} busy={sharedBusy} loading={loading} onSave={onSaveShared} onRefresh={onRefresh} /> : <div className="plan-page">
+            <div className="plan-page-head"><div><span className="eyebrow">{planning.published ? t(`V${planning.published.number} · 已发布`) : t('当前草稿')}</span><h2>{draft?.title || t('行程计划')}</h2><p>{draft ? [draft.destinations.join(getStoredLocale() === 'en' ? ', ' : '、') || t('目的地待讨论'), formatDateRange(draft.start_date, draft.end_date), draft.timezone].filter(Boolean).join(' · ') : t('先在讨论里聊出大致方向。')}{planning.published ? t(` · 发布于 ${formatDate(planning.published.published_at)}`) : ''}</p></div>{planning.published && <span className="readonly-tag"><CheckCircle2 size={15} />{t("只读计划")}</span>}</div>
+            {!draft ? <div className="plan-empty"><FileText size={22} /><p>{t("AI 还没有形成计划草稿。")}</p><button className="text-action" onClick={closePlan}>{t("回到讨论 ")}<ArrowRight size={15} /></button></div> : (
+              <PlanDetail
+                draft={draft}
+                problems={planning.published ? [] : problems}
+                confirmed={confirmed}
+                readOnly={Boolean(planning.published)}
+                busy={loading}
+                canPublish={canPublish}
+                onConfirm={onConfirm}
+                onPublish={onPublish}
+              />
+            )}
+          </div>}
+          </div>
         </section>
       </div>
-
-      {(draft.assumptions?.length ?? 0) > 0 && (
-        <section className="plan-section assumptions-section">
-          <div className="plan-section-title"><span className="section-symbol amber"><CircleHelp size={16} /></span><div><h3>{t("需要你确认的假设")}</h3><p>{readOnly ? t('已随 V1 发布') : t('确认后才能发布计划')}</p></div></div>
-          <div className="assumptions-list">{draft.assumptions?.map((item) => (
-            <label className={`assumption-row ${confirmed.has(item.id) || readOnly ? 'checked' : ''}`} key={item.id}>
-              <input type="checkbox" checked={readOnly || confirmed.has(item.id)} disabled={readOnly || busy} onChange={() => toggleAssumption(item.id)} />
-              <span className="custom-check"><Check size={13} /></span><span>{item.text}</span>
-            </label>
-          ))}</div>
-        </section>
-      )}
-
-      {pendingFacts.length > 0 && <section className="plan-section pending-facts-section"><div className="plan-section-title"><span className="section-symbol amber"><TriangleAlert size={16} /></span><div><h3>{t("需要核实")}</h3><p>{t("出发前复核价格、营业时间等信息")}</p></div></div><div className="fact-list">{pendingFacts.map((fact, index) => <div className="fact-row" key={`${index}-${fact.claim}`}><span><TriangleAlert size={15} /></span><div><strong>{fact.claim}</strong>{fact.note && <p>{fact.note}</p>}{fact.source_urls?.map((url) => <a href={url} target="_blank" rel="noreferrer" key={url}>{url}</a>)}</div><small>{t("待核实")}</small></div>)}</div></section>}
-
-      {moreDetailsCount > 0 && (
-        <details className="more-plan-details">
-          <summary>{t("更多计划详情 ")}<span>{moreDetailsCount}</span></summary>
-          <div className="more-plan-content">
-            {draft.constraints && <section className="plan-section"><div className="plan-section-title"><span className="section-symbol blue"><Check size={16} /></span><div><h3>{t("硬性边界")}</h3><p>{t("不可被偏好或推荐结果覆盖的条件")}</p></div></div><div className="constraint-list"><MetaRow label={t("最早日期")} value={draft.constraints.earliest_date || t('未设置')} /><MetaRow label={t("最晚日期")} value={draft.constraints.latest_date || t('未设置')} /><MetaRow label={t("预算上限")} value={draft.constraints.max_budget_minor === null ? t('未设置') : formatMoney(draft.constraints.max_budget_minor, draft.budget.currency)} /><MetaRow label={t("必须包含")} value={draft.constraints.required_destinations.join(getStoredLocale() === 'en' ? ', ' : '、') || t('未设置')} /></div></section>}
-
-            {draft.requirements.length > 0 && <section className="plan-section"><div className="plan-section-title"><span className="section-symbol green"><Check size={16} /></span><div><h3>{t("已记录的需要")}</h3><p>{t("本次讨论中的要求")}</p></div></div><ul className="plain-list">{draft.requirements.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}</ul></section>}
-
-            {verifiedFacts.length > 0 && <section className="plan-section"><div className="plan-section-title"><span className="section-symbol blue"><Sparkles size={16} /></span><div><h3>{t("信息依据")}</h3><p>{t("搜索结果可能随时间变化")}</p></div></div><div className="fact-list">{verifiedFacts.map((fact, index) => <div className="fact-row" key={`${index}-${fact.claim}`}><span><CheckCircle2 size={15} /></span><div><strong>{fact.claim}</strong>{fact.note && <p>{fact.note}</p>}{fact.source_urls?.map((url) => <a href={url} target="_blank" rel="noreferrer" key={url}>{url}</a>)}</div><small>{t("有来源")}</small></div>)}</div></section>}
-
-            {(draft.sources?.length ?? 0) > 0 && <section className="plan-section"><div className="plan-section-title"><span className="section-symbol blue"><FileText size={16} /></span><div><h3>{t("参考来源")}</h3><p>{draft.sources.length} {t(" 条资料")}</p></div></div><div>{draft.sources.map((source, index) => <article className="source-row" key={`${index}-${source.url}`}><a href={source.url} target="_blank" rel="noreferrer">{source.title || source.url}</a><p>{source.excerpt}</p><small>{t("检索于 ")}{source.retrieved_at}</small></article>)}</div></section>}
-          </div>
-        </details>
-      )}
-
-      <div className="publish-row">
-        <div className="publish-copy">{readOnly ? <><CheckCircle2 size={16} /><span>{t("这是已发布的只读 V1。")}</span></> : problems.length ? <><TriangleAlert size={16} /><span>{t("完成上方事项后可发布。")}</span></> : !allConfirmed(assumptionIds, confirmed) ? <><CircleHelp size={16} /><span>{t("确认全部假设后可发布。")}</span></> : <><CheckCircle2 size={16} /><span>{t("计划可以发布为 V1。")}</span></>}</div>
-        {!readOnly && <button className="button-primary" disabled={!canPublish || busy} onClick={onPublish}>{busy ? t('保存中…') : t('发布 V1')} <ArrowRight size={16} /></button>}
-      </div>
-    </div>
+      <WorkbenchResizer width={workbenchWidth} onResize={setWorkbenchWidth} />
+      <TripTools key={trip.id} draft={draft} published={Boolean(planning.published)} problems={problems} onOpenPlan={() => openPlan()} onSuggestPlace={suggestPlace} />
+      {inviting && <InviteDialog invitations={invitations} onCreate={onCreateInvitation} onRevoke={onRevokeInvitation} onClose={() => setInviting(false)} onToast={onToast} />}
+    </section>
   )
-}
-
-function allConfirmed(ids: string[], confirmed: Set<string>) {
-  return ids.every((id) => confirmed.has(id))
-}
-
-function formatClock(value: string, timeZone?: string) {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value.slice(11, 16) || t('时间待确认')
-  try {
-    const timeOptions = { timeZone, hour: '2-digit', minute: '2-digit' } as const
-    return new Intl.DateTimeFormat(getStoredLocale() === 'en' ? 'en-US' : 'zh-CN', getStoredLocale() === 'en' ? timeOptions : { ...timeOptions, hourCycle: 'h23' }).format(date)
-  } catch {
-    const timeOptions = { hour: '2-digit', minute: '2-digit' } as const
-    return new Intl.DateTimeFormat(getStoredLocale() === 'en' ? 'en-US' : 'zh-CN', getStoredLocale() === 'en' ? timeOptions : { ...timeOptions, hourCycle: 'h23' }).format(date)
-  }
-}
-
-function formatDateInTimezone(value: string, timeZone?: string) {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return formatDate(value)
-  try {
-    return new Intl.DateTimeFormat(getStoredLocale() === 'en' ? 'en-US' : 'zh-CN', { timeZone, month: 'long', day: 'numeric' }).format(date)
-  } catch {
-    return formatDate(value)
-  }
-}
-
-function formatActivityDateRange(start: string, end: string, timeZone?: string) {
-  const startDate = formatDateInTimezone(start, timeZone)
-  const endDate = formatDateInTimezone(end, timeZone)
-  return startDate === endDate ? startDate : `${startDate} – ${endDate}`
 }
 
 function renderPlanMarkdown(plan: PlanDraft) {

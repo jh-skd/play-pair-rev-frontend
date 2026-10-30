@@ -1,5 +1,5 @@
 import { test as base, expect, type Page, type Route } from '@playwright/test'
-import type { PlanDraft, PlanningState, Trip, User } from '../../src/domain'
+import type { PlanDraft, PlanningState, SharedPlan, Trip, User } from '../../src/domain'
 
 const testOrigin = 'http://127.0.0.1:5191'
 const sessionKey = 'playpair.m1.session.v1'
@@ -49,6 +49,28 @@ export function makeDraft(label = '杭州'): PlanDraft {
   }
 }
 
+/** A publishable plan: no unresolved items and one confirmed assumption. */
+export function makeV1(label = '杭州'): PlanDraft {
+  const draft = makeDraft(label)
+  // Every referenced URL must be a listed source, as the backend requires for V1.
+  return { ...draft, unresolved: [], sources: [...draft.sources, { ...draft.sources[0], url: 'https://example.test/metro', title: '模拟地铁指南' }] }
+}
+
+/** Marks the trip's M1 state as published and seeds its shared current plan at the trip revision. */
+export function publishTrip(mockApi: MockApi, trip: Trip, overrides: Partial<SharedPlan> = {}) {
+  const plan = makeV1(trip.id === tripA.id ? '杭州' : '苏州')
+  mockApi.states.set(trip.id, makePlanning(trip, {
+    draft: plan, problems: [], confirmed_assumptions: ['arrival'],
+    published: { number: 1, plan, confirmed_assumptions: ['arrival'], publisher_id: trip.owner_id, published_at: '2026-10-20T08:00:00Z' },
+  }))
+  mockApi.shared.set(trip.id, {
+    trip_id: trip.id, revision: trip.revision, plan, confirmed_assumptions: ['arrival'],
+    editor_id: trip.owner_id, updated_at: '2026-10-20T08:00:00Z', ...overrides,
+  })
+}
+
+export { testUser }
+
 export function makePlanning(trip: Trip, overrides: Partial<PlanningState> = {}): PlanningState {
   return {
     revision: trip.revision,
@@ -72,7 +94,17 @@ export class MockApi {
   states = new Map<string, PlanningState>([
     [tripA.id, makePlanning(tripA)], [tripB.id, makePlanning(tripB)],
   ])
+  /** M2: current shared plans by trip; trips absent here have no V1 yet. */
+  shared = new Map<string, SharedPlan>()
+  /** M2: invitation token → trip id; revoked tokens are removed. */
+  invitations = new Map<string, { id: string; tripId: string }>()
+  /** M2: trips the test user can join; accepting moves them into `trips`. */
+  joinable = new Map<string, Trip>()
   private handlers = new Map<string, (route: Route) => void | Promise<void>>()
+
+  on(method: string, path: string, handler: (route: Route) => void | Promise<void>) {
+    this.handlers.set(method + ' ' + path, handler)
+  }
 
   count(method: string, path: string) {
     return this.calls.filter((call) => call.method === method && call.path === path).length
@@ -152,6 +184,48 @@ export class MockApi {
       this.states.set(trip.id, next)
       await route.fulfill({ json: next })
       return
+    }
+    if (method === 'GET' && segments[0] === 'invitations' && segments.length === 2) {
+      const invitation = this.invitations.get(segments[1])
+      const current = invitation && this.shared.get(invitation.tripId)
+      if (!invitation || !current) { await route.fulfill({ status: 404, json: { error: 'not_found' } }); return }
+      const owner = this.trips.get(invitation.tripId) ?? this.joinable.get(invitation.tripId)!
+      await route.fulfill({ json: { trip_id: invitation.tripId, idea: owner.idea, version: { number: 1, plan: current.plan, confirmed_assumptions: current.confirmed_assumptions, publisher_id: owner.owner_id, published_at: '2026-10-20T08:00:00Z' } } })
+      return
+    }
+    if (method === 'POST' && segments[0] === 'invitations' && segments[2] === 'accept') {
+      const invitation = this.invitations.get(segments[1])
+      if (!invitation) { await route.fulfill({ status: 404, json: { error: 'not_found' } }); return }
+      const joined = this.joinable.get(invitation.tripId)
+      if (joined) { this.trips.set(joined.id, joined); this.joinable.delete(joined.id) }
+      await route.fulfill({ json: { trip_id: invitation.tripId } })
+      return
+    }
+    if (trip && method === 'POST' && segments[2] === 'invitations' && segments.length === 3) {
+      if (!this.shared.has(trip.id)) { await route.fulfill({ status: 409, json: { error: 'conflict' } }); return }
+      const index = this.invitations.size + 1
+      const token = String(index).padStart(43, 'k')
+      this.invitations.set(token, { id: 'inv-' + index, tripId: trip.id })
+      await route.fulfill({ status: 201, json: { id: 'inv-' + index, trip_id: trip.id, token, created_at: '2026-10-26T08:00:00Z', expires_at: '2026-11-02T08:00:00Z' } })
+      return
+    }
+    if (trip && method === 'DELETE' && segments[2] === 'invitations' && segments.length === 4) {
+      for (const [token, item] of this.invitations) if (item.id === segments[3]) this.invitations.delete(token)
+      await route.fulfill({ status: 204 })
+      return
+    }
+    if (trip && segments[2] === 'shared-plan' && segments.length === 3) {
+      const current = this.shared.get(trip.id)
+      if (!current) { await route.fulfill({ status: 404, json: { error: 'not_found' } }); return }
+      if (method === 'GET') { await route.fulfill({ json: current }); return }
+      if (method === 'PUT') {
+        const body = request.postDataJSON() as { revision: number; plan: PlanDraft; confirmed_assumptions: string[] }
+        if (body.revision !== current.revision) { await route.fulfill({ status: 409, json: { error: 'conflict' } }); return }
+        const next: SharedPlan = { ...current, revision: current.revision + 1, plan: body.plan, confirmed_assumptions: body.confirmed_assumptions, editor_id: testUser.id, updated_at: '2026-10-26T09:00:00Z' }
+        this.shared.set(trip.id, next)
+        await route.fulfill({ json: next })
+        return
+      }
     }
     this.unexpected.push(method + ' ' + path)
     await route.fulfill({ status: 501, json: { error: 'unexpected_mock_request' } })
