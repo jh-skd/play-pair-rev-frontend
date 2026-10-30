@@ -107,12 +107,15 @@ export function SharedPlanEditor({
   busy,
   onSave,
   onClose,
+  mode = 'save',
 }: {
   /** Newest shared plan known to the app; may move ahead of the base while editing. */
   latest: SharedPlan
   busy: boolean
   onSave: (revision: number, plan: PlanDraft, confirmed: string[]) => Promise<SharedSaveResult>
   onClose: () => void
+  /** Suggestions may retain business conflicts; applying them remains a separate server-validated action. */
+  mode?: 'save' | 'proposal'
 }) {
   const [base, setBase] = useState(latest)
   const [form, setForm] = useState(() => fromPlan(latest.plan, latest.plan.requirements))
@@ -123,6 +126,11 @@ export function SharedPlanEditor({
   const dirty = comparable(form) !== comparable(fromPlan(base.plan, base.plan.requirements))
   const stale = latest.revision !== base.revision
   const constraints = base.plan.constraints
+  const proposalMode = mode === 'proposal'
+  const invalidNumbers = !Number.isSafeInteger(plan.participants)
+    || plan.budget.items.some((item) => !Number.isSafeInteger(item.amount_minor))
+    || !Number.isSafeInteger(plan.budget.total_minor)
+  const blocked = proposalMode ? invalidNumbers : stale || problems.length > 0
 
   const update = (patch: Partial<FormState>) => setForm((current) => ({ ...current, ...patch }))
   function updateRow<K extends 'destinations' | 'addedRequirements' | 'activities' | 'items' | 'stays'>(field: K, key: number, patch: Partial<FormState[K][number]>) {
@@ -133,7 +141,7 @@ export function SharedPlanEditor({
   }
 
   async function save() {
-    if (savingRef.current || busy || stale || !dirty || problems.length) return
+    if (savingRef.current || busy || !dirty || blocked) return
     savingRef.current = true
     setError('')
     try {
@@ -146,8 +154,8 @@ export function SharedPlanEditor({
   }
 
   return (
-    <form className="shared-editor" aria-label={t('编辑当前计划')} onSubmit={(event) => { event.preventDefault(); void save() }}>
-      {stale && (
+    <form className="shared-editor" aria-label={t(proposalMode ? '建议计划修改' : '编辑当前计划')} onSubmit={(event) => { event.preventDefault(); void save() }}>
+      {stale && !proposalMode && (
         <div className="shared-conflict" role="alert">
           <TriangleAlert size={17} />
           <div>
@@ -258,15 +266,16 @@ export function SharedPlanEditor({
       <div className="shared-save-bar">
         {dirty && problems.length > 0 && (
           <div className="shared-problems" role="status">
-            <strong>{t('保存前还需要处理')}</strong>
+            <strong>{t(proposalMode ? '这些事项会保留在建议中，应用前需要处理。' : '保存前还需要处理')}</strong>
             <ul>{problems.map((problem) => <li key={problem}>{t(problem)}</li>)}</ul>
           </div>
         )}
         {error && <p className="form-error" role="alert">{t(error)}</p>}
+        {proposalMode && invalidNumbers && <p className="form-error" role="alert">{t('预算和人数需要填写有效数字。')}</p>}
         <div className="shared-save-actions">
-          <span>{dirty ? t(`将保存为修订 ${base.revision + 1}`) : t('还没有修改')}</span>
+          <span>{proposalMode ? t('先保存为仅自己可见的建议；确认公开与应用是后续独立操作。') : dirty ? t(`将保存为修订 ${base.revision + 1}`) : t('还没有修改')}</span>
           <button type="button" className="button-secondary" disabled={busy} onClick={onClose}>{t('取消编辑')}</button>
-          <button type="submit" className="button-primary" disabled={busy || stale || !dirty || problems.length > 0}><Save size={16} />{busy ? t('保存中…') : t('保存修改')}</button>
+          <button type="submit" className="button-primary" disabled={busy || !dirty || blocked}><Save size={16} />{busy ? t('保存中…') : t(proposalMode ? '保存私有建议' : '保存修改')}</button>
         </div>
       </div>
     </form>

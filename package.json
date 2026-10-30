@@ -13,6 +13,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:ui": "tsc -p tsconfig.ui.json && playwright test",
+    "test:integration": "tsc -p tsconfig.ui.json && playwright test --config playwright.integration.config.ts",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build"

@@ -42,6 +42,7 @@ import { InvitePage } from './features/shared/InvitePage'
 import { parseInviteToken } from './features/shared/invite-link'
 import { type SharedSaveResult } from './features/shared/SharedPlanEditor'
 import { SharedPlanPanel } from './features/shared/SharedPlanPanel'
+import { NegotiationWorkspace } from './features/negotiation/NegotiationWorkspace'
 import './features/shared/SharedPlan.css'
 import { useProofAction } from './lib/use-proof-action'
 import { PoWError } from './lib/pow'
@@ -530,6 +531,13 @@ function App() {
     }
   }
 
+  function handleSharedPlanChanged(next: SharedPlan) {
+    if (!isCurrentPlanningContext() || next.trip_id !== activeId) return
+    setShared((current) => current?.trip_id === next.trip_id && current.revision > next.revision ? current : next)
+    setSelectedTrip((trip) => trip?.id === next.trip_id ? { ...trip, revision: Math.max(trip.revision, next.revision) } : trip)
+    setTrips((current) => current.map((trip) => trip.id === next.trip_id ? { ...trip, revision: Math.max(trip.revision, next.revision) } : trip))
+  }
+
   async function createInvitation(tripId: string) {
     if (!token) return ''
     try {
@@ -678,6 +686,7 @@ function App() {
               <Route path="/trips/:tripId" element={(
                 <TripView
                   key={activeId ?? 'trip'}
+                  token={token}
                   trip={routeTrip}
                   planning={routePlanning}
                   shared={routeShared}
@@ -685,6 +694,8 @@ function App() {
                   selfInitial={user.email.slice(0, 1).toUpperCase()}
                   sharedBusy={sharedBusy}
                   onSaveShared={saveSharedPlan}
+                  onSharedPlanChanged={handleSharedPlanChanged}
+                  onUnauthorized={clearSession}
                   invitations={activeId ? invitations[activeId] ?? [] : []}
                   onCreateInvitation={() => activeId ? createInvitation(activeId) : Promise.resolve('')}
                   onRevokeInvitation={(invitation) => activeId ? revokeInvitation(activeId, invitation) : Promise.resolve('')}
@@ -933,6 +944,7 @@ function HomeView({
 }
 
 function TripView({
+  token,
   trip,
   planning,
   shared,
@@ -940,6 +952,8 @@ function TripView({
   selfInitial,
   sharedBusy,
   onSaveShared,
+  onSharedPlanChanged,
+  onUnauthorized,
   invitations,
   onCreateInvitation,
   onRevokeInvitation,
@@ -954,6 +968,7 @@ function TripView({
   onCancelProof,
   aiDisabled,
 }: {
+  token: string
   trip: Trip | null
   planning: PlanningState | null
   shared: SharedPlan | null
@@ -961,6 +976,8 @@ function TripView({
   selfInitial: string
   sharedBusy: boolean
   onSaveShared: (revision: number, plan: PlanDraft, confirmed: string[]) => Promise<SharedSaveResult>
+  onSharedPlanChanged: (shared: SharedPlan) => void
+  onUnauthorized: () => void
   invitations: InviteRecord[]
   onCreateInvitation: () => Promise<string>
   onRevokeInvitation: (invitation: InviteRecord) => Promise<string>
@@ -975,7 +992,7 @@ function TripView({
   onCancelProof: () => void
   aiDisabled: boolean
 }) {
-  const [tab, setTab] = useState<'discussion' | 'plan'>('discussion')
+  const [tab, setTab] = useState<'discussion' | 'plan' | 'negotiation'>('discussion')
   const [message, setMessage] = useState('')
   const sendingRef = useRef(false)
   const [inviting, setInviting] = useState(false)
@@ -1039,29 +1056,44 @@ function TripView({
   if (!trip || (!planning && !shared)) return <div className="route-loading">{t("正在载入…")}</div>
 
   const exportButton = <button className="export-button" onClick={() => void exportPlan()}><ArrowDownToLine size={16} />{t("导出")}</button>
+  const negotiation = shared && tab === 'negotiation' ? (
+    <NegotiationWorkspace
+      key={`${token}:${trip.id}`}
+      token={token}
+      tripId={trip.id}
+      userId={userId}
+      ownerId={trip.owner_id}
+      sharedRevision={shared.revision}
+      onSharedPlanChanged={onSharedPlanChanged}
+      onUnauthorized={onUnauthorized}
+      onToast={onToast}
+    />
+  ) : null
+  const openNegotiation = shared ? <button type="button" className="button-secondary negotiation-open" onClick={() => setTab('negotiation')}><MessagesSquare size={16} aria-hidden="true" />{t('协商工作区')}</button> : null
   if (!planning && shared) {
     // Members joined through an invitation: no access to the owner's private M1 discussion.
     return (
       <section className="trip-view chat-window member-trip-view" style={workbenchStyle}>
         <div className="chat-column">
           <div className="chat-pane">
-            <header className="chat-head">
+            <header className="chat-head chat-head-shared">
               <Link className="chat-back" to="/chats" aria-label={t('返回群聊列表')}><ArrowLeft size={18} /></Link>
               <div className="chat-head-copy">
                 <h1>{shared.plan.title || trip.idea}</h1>
                 <div className="trip-subline"><span>{t("修订 ")}{shared.revision}</span><span className="dot-separator">·</span><span>{t('你是这次出行的成员')}</span></div>
               </div>
-              {exportButton}
+              <div className="chat-head-actions">{exportButton}{openNegotiation}</div>
             </header>
             {error && <div className="inline-error" role="alert"><TriangleAlert size={17} /><span>{t(error)}</span><button className="inline-retry" onClick={onRefresh}>{t("刷新状态")}</button></div>}
-            <div className="plan-scroll" ref={memberScrollRef}>
+            <div className="plan-scroll" ref={memberScrollRef} tabIndex={-1} hidden={tab === 'negotiation'}>
               <p className="shared-member-note">{t('发起人与 AI 的初版讨论不会对成员显示。')}</p>
               <SharedPlanPanel shared={shared} userId={userId} ownerId={trip.owner_id} busy={sharedBusy} loading={loading} onSave={onSaveShared} onRefresh={onRefresh} />
             </div>
+            {tab === 'negotiation' && <div className="plan-scroll"><button type="button" className="quiet-link" onClick={() => setTab('plan')}>{t('返回当前计划')}</button>{negotiation}</div>}
           </div>
         </div>
         <WorkbenchResizer width={workbenchWidth} onResize={setWorkbenchWidth} />
-        <TripTools key={trip.id} draft={shared.plan} published problems={[]} onOpenPlan={() => memberScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })} onSuggestPlace={() => undefined} />
+        <TripTools key={trip.id} draft={shared.plan} published problems={[]} onOpenPlan={() => { setTab('plan'); requestAnimationFrame(() => { memberScrollRef.current?.scrollTo({ top: 0 }); memberScrollRef.current?.focus() }) }} onSuggestPlace={() => undefined} />
       </section>
     )
   }
@@ -1071,12 +1103,13 @@ function TripView({
     <section className="trip-view chat-window" style={workbenchStyle}>
       <div className="chat-column">
         <div className="chat-pane" id="discussion-panel" hidden={tab !== 'discussion'}>
-          <header className="chat-head">
+          <header className={`chat-head ${shared ? 'chat-head-shared' : ''}`}>
             <Link className="chat-back" to="/chats" aria-label={t('返回群聊列表')}><ArrowLeft size={18} /></Link>
             <div className="chat-head-copy">
               <h1>{planning.published?.plan.title || trip.idea}</h1>
               <div className="trip-subline"><span>{t("修订 ")}{shared?.revision ?? planning.revision}</span><span className="dot-separator">·</span><span>{planning.published ? t('V1 已发布') : t('AI 规划中')}</span></div>
             </div>
+            {shared && <div className="chat-head-actions">{openNegotiation}</div>}
           </header>
           {error && <div className="inline-error" role="alert"><TriangleAlert size={17} /><span>{t(error)}</span><button className="inline-retry" onClick={onRefresh}>{t("刷新状态")}</button></div>}
           <div className="conversation" aria-live="polite">
@@ -1107,10 +1140,10 @@ function TripView({
           )}
         </div>
         <section className="chat-pane plan-pane" id="plan-panel" aria-label={t('计划')} hidden={tab !== 'plan'}>
-          <header className="chat-head">
+          <header className={`chat-head ${shared ? 'chat-head-shared' : ''}`}>
             <button ref={backToChatRef} type="button" className="back-link" onClick={closePlan}><ArrowLeft size={15} />{t('返回聊天')}</button>
             <div className="chat-head-copy"><strong>{t('计划')}</strong></div>
-            {planning.published && exportButton}
+            {planning.published && <div className="chat-head-actions">{exportButton}{openNegotiation}</div>}
           </header>
           <div className="plan-scroll">
           {shared ? <SharedPlanPanel shared={shared} userId={userId} ownerId={trip.owner_id} busy={sharedBusy} loading={loading} onSave={onSaveShared} onRefresh={onRefresh} /> : <div className="plan-page">
@@ -1130,6 +1163,7 @@ function TripView({
           </div>}
           </div>
         </section>
+        {tab === 'negotiation' && <section className="chat-pane negotiation-pane" aria-label={t('协商工作区')}><header className="chat-head"><button type="button" className="back-link" onClick={closePlan}><ArrowLeft size={15} aria-hidden="true" />{t('返回聊天')}</button><div className="chat-head-copy"><strong>{t('协商工作区')}</strong></div><button type="button" className="quiet-link" onClick={openPlan}>{t('查看当前计划')}</button></header><div className="plan-scroll">{negotiation}</div></section>}
       </div>
       <WorkbenchResizer width={workbenchWidth} onResize={setWorkbenchWidth} />
       <TripTools key={trip.id} draft={draft} published={Boolean(planning.published)} problems={problems} onOpenPlan={() => openPlan()} onSuggestPlace={suggestPlace} />

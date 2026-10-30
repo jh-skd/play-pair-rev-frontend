@@ -6,7 +6,7 @@
 
 M1 界面消费后端账号、个人出行点子、AI 讨论、草稿/假设确认和 V1 发布接口。注册需要一次性注册码；服务端要求安全校验时，前端通过可取消的 Worker 求解 PoW。管理员可通过 `/admin` 管理注册码、AI 设置和查看操作记录，普通账号不提供管理入口。OpenAPI 固定快照位于 `contracts/play-pair-api.yaml`，DTO 由 `src/api/openapi.d.ts` 生成；密钥、数据库、AI provider 和出行规则仍归后端仓库。
 
-登录后的 `/settings` 提供个人资料、登录与安全、服务能力分类；账号信息来自后端会话，退出将注销当前会话。工作区采用浅绿旅行视觉，可收起出行列表，右侧提供地图示意、地点总览与逐站行程预览，均读取当前真实计划。完整计划中的假设确认、发布和导出继续使用原有流程，不展示模拟的群聊或投票数据。V1 发布后，发起人可生成行程邀请；好友通过 `/invite/:token` 预览并同意加入后，与发起人共同查看和编辑同一份当前计划。成员之间的消息尚未提供。
+登录后的 `/settings` 提供个人资料、登录与安全、服务能力分类；账号信息来自后端会话，退出将注销当前会话。工作区采用浅绿旅行视觉，地图示意与行程预览读取当前计划。V1 发布后，好友通过 `/invite/:token` 预览并同意加入，共同查看和编辑当前计划；“协商工作区”提供成员讨论、需求、地点候选、明确立场、计划建议与历史比较/回溯。AI 建议须由作者审阅、确认公开，再明确申请应用；未表态不会被视为同意。
 
 稳定 `vX.Y.Z` tag 会构建多架构 Web 镜像并推送 GHCR，然后通知后端仓库执行生产部署。
 生产 secrets、Compose 和部署回滚不在本仓库维护，发布配置见 `CHANGELOG.md`。
@@ -25,7 +25,7 @@ pnpm dev
 
 Vite 默认通过 `/api/*` 同源代理至 `http://127.0.0.1:8080`，移除 `/api` 后转发给 Go API。只预览界面时服务端可以暂未启动，但真实业务请求需要有效后端会话。
 
-完整联合开发还需要在 Linux/WSL 内安装 Node.js 24、pnpm、GNU Make、Go 1.27+、Docker Compose v2，以及后端配置的 DeepSeek/Tavily 密钥。PostgreSQL 由后端的 `make db-up` 通过 Docker 启动，无需单独安装数据库服务器。
+完整联合开发还需要在 Linux/WSL 内安装 Node.js 24、pnpm、GNU Make、Go 1.27+、Docker Compose v2，以及后端配置的 DeepSeek 密钥；地点接口需要高德配置。PostgreSQL 由后端的 `make db-up` 通过 Docker 启动，无需单独安装数据库服务器。
 
 完整本地联调使用后端仓库的 `make dev`。前端目录名需为 `play-pair-rev-frontend`，与后端仓库并列：
 
@@ -41,7 +41,7 @@ StuTrade/
 pnpm install --frozen-lockfile
 cd ../play-pair-rev
 cp .env.example .env
-# 在 .env 中填好 DATABASE_URL 或 TEST_DATABASE_URL、DEEPSEEK_API_KEY、TAVILY_API_KEY
+# 在 .env 中填好 DATABASE_URL 或 TEST_DATABASE_URL、DEEPSEEK_API_KEY；地点接口另配 AMAP_API_KEY
 set -a; . ./.env; set +a
 make db-up
 export DATABASE_URL="${DATABASE_URL:-$TEST_DATABASE_URL}"
@@ -70,6 +70,8 @@ pnpm test:ui
 ```
 
 测试在独立的 `127.0.0.1:5191` 启动 Vite，拦截全部业务接口并使用模拟数据，不需要后端、数据库或真实账号。覆盖中文输入、异步响应与出行切换、弹窗焦点、标签键盘操作、详情折叠和窄屏溢出。截图、失败 trace 和 HTML 报告位于 `output/playwright/`；这些结果不替代真实后端联调。
+
+真实后端浏览器验证使用 `pnpm test:integration`，需要显式设置 `PLAYPAIR_INTEGRATION_FIXTURE` 指向隔离测试 fixture JSON，并在 `127.0.0.1:18080` 启动已迁移的独立测试 API。测试在 `5193` 启动前端，不拦截业务 API，不使用生产账号，不发 AI 或高德请求；环境与验证边界见 CHANGELOG。
 
 桌面开发需要 Rust 工具链：
 
