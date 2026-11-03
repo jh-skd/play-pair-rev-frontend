@@ -1,0 +1,65 @@
+.negotiation-workspace { width:100%; min-width:0; color:var(--ink); }
+.negotiation-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; padding:18px 0; }
+.negotiation-heading h2 { margin:0; font-size:20px; line-height:1.35; }
+.negotiation-heading p { max-width:600px; margin:7px 0 0; color:var(--muted); font-size:13px; line-height:1.65; }
+.negotiation-heading > button { flex:none; }
+.negotiation-tabs { display:flex; flex-wrap:wrap; gap:8px; padding:0 0 12px; border-bottom:1px solid var(--line); }
+.negotiation-tabs > button { display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:44px; padding:0 14px; border:1px solid transparent; border-radius:8px; color:#52634c; background:transparent; font:inherit; font-size:13px; cursor:pointer; }
+.negotiation-tabs > button:hover, .negotiation-tabs > button[aria-selected=true] { color:#31583b; border-color:#cddbc8; background:#edf4e8; }
+.negotiation-workspace [role=tabpanel][hidden] { display:none; }
+.negotiation-workspace [role=tabpanel] { min-width:0; padding-top:16px; }
+.negotiation-workspace button:focus-visible, .negotiation-workspace summary:focus-visible { outline:2px solid var(--green); outline-offset:3px; }
+.negotiation-muted { margin:8px 0 12px; color:var(--muted); font-size:13px; line-height:1.7; overflow-wrap:anywhere; }
+.negotiation-section { margin-top:22px; padding:20px 0 8px; border-top:1px solid var(--line); }
+.negotiation-section h3 { display:flex; align-items:center; gap:8px; margin:0 0 10px; font-size:16px; }
+.negotiation-warning { display:flex; align-items:flex-start; gap:10px; margin:12px 0; padding:14px; border:1px solid #ead6b0; border-radius:9px; color:#74531c; background:#fff7e7; font-size:13px; line-height:1.65; }
+.negotiation-warning svg { flex:none; margin-top:2px; }
+.negotiation-warning ul { margin:6px 0 0; padding-left:19px; }
+.negotiation-form { display:flex; flex-direction:column; gap:12px; margin:14px 0; }
+.negotiation-form label { display:flex; flex-direction:column; gap:6px; min-width:0; color:#4f604a; font-size:13px; font-weight:550; line-height:1.5; }
+.negotiation-form input:not([type=checkbox]):not([type=radio]), .negotiation-form textarea, .negotiation-form select { box-sizing:border-box; display:block; width:100%; max-width:100%; min-height:44px; padding:9px 11px; border:1px solid #bdcbb6; border-radius:8px; color:var(--ink); background:#fff; font:inherit; font-size:14px; }
+.negotiation-form textarea { resize:vertical; line-height:1.65; }
+.negotiation-form input:focus, .negotiation-form textarea:focus, .negotiation-form select:focus { border-color:var(--green); outline:2px solid #cddfc6; outline-offset:1px; }
+.negotiation-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:10px; }
+.negotiation-actions > button { min-height:44px; }
+.negotiation-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.negotiation-messages, .negotiation-requirements, .negotiation-history, .negotiation-call-list { margin:0; padding:0; list-style:none; }
+.negotiation-messages { display:flex; flex-direction:column; gap:12px; }
+.negotiation-message { padding:13px 15px; border-left:3px solid #c9d9c3; background:#f4f7f0; }
+.negotiation-message.is-ai { border-left-color:#87a778; background:#eff5ea; }
+.negotiation-message p { margin:7px 0; font-size:14px; line-height:1.7; white-space:pre-wrap; overflow-wrap:anywhere; }
+.negotiation-message small { color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
+.negotiation-item-meta { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:7px 14px; }
+.negotiation-item-meta strong { font-size:13px; overflow-wrap:anywhere; }
+.negotiation-item-meta h4 { margin:0; font-size:15px; line-height:1.55; overflow-wrap:anywhere; }
+.negotiation-item-meta time, .negotiation-item-meta small, .negotiation-item-meta > span { color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
+.negotiation-card { min-width:0; margin-top:12px; padding:16px; border:1px solid var(--line); border-radius:10px; background:#fffefa; }
+.negotiation-card > h4 { margin:0 0 8px; font-size:15px; }
+.negotiation-card > p { font-size:13px; line-height:1.65; overflow-wrap:anywhere; }
+.negotiation-card > small { display:block; margin-top:6px; color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
+.negotiation-card summary { min-height:44px; display:flex; align-items:center; color:#31583b; font-size:13px; font-weight:650; cursor:pointer; }
+.negotiation-card summary::before { content:'+'; margin-right:8px; }
+.negotiation-card details[open] > summary::before { content:'−'; }
+.negotiation-status { margin:9px 0; color:#536f49; font-size:12px; }
+.negotiation-problems { margin:10px 0; padding-left:19px; color:#854131; font-size:13px; line-height:1.7; }
+.negotiation-positions { margin-top:12px; padding-top:10px; border-top:1px solid var(--line); }
+.negotiation-positions button[aria-pressed=true] { border-color:#789c68; color:#31583b; background:#eaf3e5; }
+.negotiation-position-summary { display:grid; gap:8px; margin:13px 0; font-size:12px; line-height:1.6; }
+.negotiation-position-summary dt { color:#586e50; font-weight:650; }
+.negotiation-position-summary dd { margin:2px 0 0; color:var(--muted); overflow-wrap:anywhere; }
+.negotiation-call-list { display:grid; gap:8px; margin-top:12px; }
+.negotiation-call-list > li { display:flex; flex-wrap:wrap; justify-content:space-between; gap:5px 12px; padding:10px 0; border-top:1px solid var(--line); color:var(--muted); font-size:12px; }
+.negotiation-call-list small { flex-basis:100%; color:#854131; }
+.negotiation-confirm { box-sizing:border-box; width:min(520px,calc(100vw - 32px)); max-height:calc(100dvh - 40px); overflow-y:auto; margin:auto; padding:20px; border:1px solid #c7d9bf; border-radius:10px; color:var(--ink); background:#f1f7ed; box-shadow:0 20px 60px #17231d40; }
+.negotiation-confirm::backdrop { background:#17231d99; }
+.negotiation-confirm h4 { margin:0; font-size:15px; }
+.negotiation-confirm p { color:#53664d; font-size:13px; line-height:1.7; }
+.negotiation-radio { display:flex !important; flex-direction:row !important; align-items:center; gap:10px !important; min-height:44px; padding:5px; font-weight:400 !important; }
+.negotiation-radio input { width:18px; height:18px; flex:none; accent-color:var(--green); }
+.negotiation-comparison { margin-top:16px; padding:14px; border:1px solid var(--line); border-radius:10px; background:#f7f9f4; }
+.negotiation-comparison h4 { margin:0 0 12px; font-size:15px; }
+.negotiation-comparison dl { margin:0; }
+.negotiation-comparison dl > div { padding:9px 0; border-top:1px solid var(--line); }
+.negotiation-comparison dt { font-size:12px; font-weight:650; overflow-wrap:anywhere; }
+.negotiation-comparison dd { margin:5px 0 0; font-size:13px; line-height:1.6; overflow-wrap:anywhere; white-space:pre-wrap; }
+@media (max-width:700px) { .negotiation-heading { flex-direction:column; }.negotiation-grid { grid-template-columns:1fr; }.negotiation-card { padding:12px; }.negotiation-form input:not([type=checkbox]):not([type=radio]), .negotiation-form textarea, .negotiation-form select { font-size:16px; }.negotiation-tabs > button { flex:1; padding:0 8px; }.negotiation-workspace .button-primary, .negotiation-workspace .button-secondary { white-space:normal; text-align:center; height:auto; padding-top:9px; padding-bottom:9px; } }

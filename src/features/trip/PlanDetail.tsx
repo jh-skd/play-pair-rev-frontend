@@ -10,6 +10,7 @@ export function MetaRow({ label, value }: { label: string; value: string }) {
 export function PlanDetail({
   draft,
   current = false,
+  preview = false,
   problems,
   confirmed,
   readOnly,
@@ -21,6 +22,8 @@ export function PlanDetail({
   draft: PlanDraft
   /** Shared current plan (M2) rather than the immutable V1 snapshot. */
   current?: boolean
+  /** Read-only suggestion/history previews preserve the recorded confirmation state. */
+  preview?: boolean
   problems: string[]
   confirmed: Set<string>
   readOnly: boolean
@@ -51,7 +54,7 @@ export function PlanDetail({
         </section>
       )}
       <section className="plan-section">
-        <div className="plan-section-title"><span className="section-symbol blue"><Compass size={16} /></span><div><h3>{t("行程安排")}</h3><p>{draft.timezone || t('时区待确定')}{typeof draft.participants === 'number' ? ` · ${draft.participants} 人` : ''}</p></div></div>
+        <div className="plan-section-title"><span className="section-symbol blue"><Compass size={16} /></span><div><h3>{t("行程安排")}</h3><p>{draft.timezone || t('时区待确定')}{typeof draft.participants === 'number' ? ` · ${draft.participants} ${getStoredLocale() === 'en' ? draft.participants === 1 ? 'person' : 'people' : '人'}` : ''}</p></div></div>
         {(draft.activities?.length ?? 0) > 0 ? (
           <div className="activity-list">
             {draft.activities?.map((activity, index) => (
@@ -80,10 +83,10 @@ export function PlanDetail({
 
       {(draft.assumptions?.length ?? 0) > 0 && (
         <section className="plan-section assumptions-section">
-          <div className="plan-section-title"><span className="section-symbol amber"><CircleHelp size={16} /></span><div><h3>{t("需要你确认的假设")}</h3><p>{readOnly ? current ? t('已全部确认') : t('已随 V1 发布') : t('确认后才能发布计划')}</p></div></div>
+          <div className="plan-section-title"><span className="section-symbol amber"><CircleHelp size={16} /></span><div><h3>{t(preview ? '此版本中的假设' : '需要你确认的假设')}</h3><p>{preview ? t('假设确认状态按此版本记录显示。') : readOnly ? current ? t('已全部确认') : t('已随 V1 发布') : t('确认后才能发布计划')}</p></div></div>
           <div className="assumptions-list">{draft.assumptions?.map((item) => (
-            <label className={`assumption-row ${confirmed.has(item.id) || readOnly ? 'checked' : ''}`} key={item.id}>
-              <input type="checkbox" checked={readOnly || confirmed.has(item.id)} disabled={readOnly || busy} onChange={() => toggleAssumption(item.id)} />
+            <label className={`assumption-row ${confirmed.has(item.id) || (readOnly && !preview) ? 'checked' : ''}`} key={item.id}>
+              <input type="checkbox" checked={(readOnly && !preview) || confirmed.has(item.id)} disabled={readOnly || busy} onChange={() => toggleAssumption(item.id)} />
               <span className="custom-check"><Check size={13} /></span><span>{item.text}</span>
             </label>
           ))}</div>
@@ -108,7 +111,7 @@ export function PlanDetail({
       )}
 
       <div className="publish-row">
-        <div className="publish-copy">{readOnly ? <><CheckCircle2 size={16} /><span>{current ? t("这是大家共同编辑的当前计划。") : t("这是已发布的只读 V1。")}</span></> : problems.length ? <><TriangleAlert size={16} /><span>{t("完成上方事项后可发布。")}</span></> : !allConfirmed(assumptionIds, confirmed) ? <><CircleHelp size={16} /><span>{t("确认全部假设后可发布。")}</span></> : <><CheckCircle2 size={16} /><span>{t("计划可以发布为 V1。")}</span></>}</div>
+        <div className="publish-copy">{preview ? <><FileText size={16} aria-hidden="true" /><span>{t('建议或历史预览，不会修改当前计划。')}</span></> : readOnly ? <><CheckCircle2 size={16} /><span>{current ? t("这是大家共同编辑的当前计划。") : t("这是已发布的只读 V1。")}</span></> : problems.length ? <><TriangleAlert size={16} /><span>{t("完成上方事项后可发布。")}</span></> : !allConfirmed(assumptionIds, confirmed) ? <><CircleHelp size={16} /><span>{t("确认全部假设后可发布。")}</span></> : <><CheckCircle2 size={16} /><span>{t("计划可以发布为 V1。")}</span></>}</div>
         {!readOnly && <button className="button-primary" disabled={!canPublish || busy} onClick={onPublish}>{busy ? t('保存中…') : t('发布 V1')} <ArrowRight size={16} /></button>}
       </div>
     </div>

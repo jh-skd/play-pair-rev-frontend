@@ -496,13 +496,351 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/trips/{id}/negotiation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read a consistent shared-negotiation snapshot
+         * @description Returns no body when the supplied non-zero cursor is current. A changed snapshot includes the latest messages, active requirements, candidates, proposals visible to the caller, and explicit member positions.
+         */
+        get: operations["getNegotiationSnapshot"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips/{id}/discussion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read shared discussion messages
+         * @description Returns newest messages first. Use the last sequence as before_sequence for older messages.
+         */
+        get: operations["listDiscussionMessages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips/{id}/discussion/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Append a message to shared discussion
+         * @description Messages are immutable. A message may reference one candidate, proposal, or plan revision.
+         */
+        post: operations["createDiscussionMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips/{id}/discussion/ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Explicitly ask the virtual AI member
+         * @description Records the member request before calling the provider. A successful reply is public to trip members. This operation never edits the shared plan.
+         */
+        post: operations["invokeDiscussionAI"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips/{id}/requirements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a requirement owned by the current member
+         * @description Hard requirements need a structured constraint; free text is a soft preference.
+         */
+        post: operations["createMemberRequirement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips/{id}/requirements/{requirement_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+                requirement_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Withdraw a requirement owned by the current member */
+        delete: operations["withdrawMemberRequirement"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips/{id}/positions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Record the current member's explicit position
+         * @description A member can support, oppose, or withdraw a stance on one candidate or proposal.
+         */
+        put: operations["setMemberPosition"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips/{id}/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Propose a place candidate for member resolution */
+        post: operations["createPlaceCandidate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips/{id}/candidates/{candidate_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+                candidate_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Resolve or reject a candidate as a member
+         * @description A resolved candidate is associated with a verified AMap place. This is not a support vote.
+         */
+        put: operations["resolvePlaceCandidate"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips/{id}/assistant/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Turn a member instruction into a private plan proposal
+         * @description The resulting proposal is visible only to its creator until explicitly confirmed.
+         */
+        post: operations["createAIPlanProposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips/{id}/plan-proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a member-authored plan proposal */
+        post: operations["createPlanProposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips/{id}/plan-proposals/{proposal_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+                proposal_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm a proposal as its creator */
+        post: operations["confirmPlanProposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips/{id}/plan-proposals/{proposal_id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+                proposal_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply a confirmed proposal as its creator
+         * @description Revalidates the current plan revision and every active hard requirement.
+         */
+        post: operations["applyPlanProposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips/{id}/plan-proposals/{proposal_id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+                proposal_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Withdraw a proposal as its creator */
+        post: operations["withdrawPlanProposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips/{id}/shared-plan/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        /** Compare two saved shared-plan revisions */
+        get: operations["compareSharedPlanRevisions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips/{id}/shared-plan/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revalidate an old revision and append it as a new revision */
+        post: operations["revertSharedPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /** @description GCJ-02 longitude and latitude returned by Amap; not WGS84 or screen coordinates. */
         GeoCoordinate: {
+            /** Format: double */
             longitude: number;
+            /** Format: double */
             latitude: number;
         };
         Place: {
@@ -627,6 +965,206 @@ export interface components {
             revision: number;
             plan: components["schemas"]["PlanDraft"];
             confirmed_assumptions: string[];
+        };
+        /** @enum {string} */
+        DiscussionReferenceType: "candidate" | "proposal" | "revision";
+        /** @enum {string} */
+        DiscussionMessageRole: "member" | "ai";
+        DiscussionMessage: {
+            id: string;
+            /** Format: int64 */
+            sequence: number;
+            role: components["schemas"]["DiscussionMessageRole"];
+            author_id?: string;
+            content: string;
+            reference_type?: components["schemas"]["DiscussionReferenceType"];
+            reference_id?: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        DiscussionMessageList: {
+            messages: components["schemas"]["DiscussionMessage"][];
+        };
+        CreateDiscussionMessageRequest: {
+            content: string;
+            reference_type?: components["schemas"]["DiscussionReferenceType"];
+            reference_id?: string;
+        };
+        /** @enum {string} */
+        DiscussionAITask: "summary" | "answer" | "recommend" | "extract_places";
+        /** @enum {string} */
+        AICallStatus: "pending" | "succeeded" | "failed";
+        DiscussionAIRequest: {
+            task: components["schemas"]["DiscussionAITask"];
+            prompt: string;
+            pow?: components["schemas"]["PoWProof"];
+        };
+        AICall: {
+            id: string;
+            task: components["schemas"]["DiscussionAITask"];
+            status: components["schemas"]["AICallStatus"];
+            requester_id: string;
+            prompt_message_id?: string;
+            reply_message_id?: string;
+            failure_code?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            completed_at?: string;
+        };
+        /** @enum {string} */
+        MemberRequirementStrength: "hard" | "soft";
+        /** @enum {string} */
+        MemberRequirementStatus: "active" | "withdrawn";
+        /** @enum {string} */
+        MemberConstraintKind: "earliest_date" | "latest_date" | "max_budget_minor" | "required_destination";
+        MemberConstraint: {
+            kind: components["schemas"]["MemberConstraintKind"];
+            value?: string;
+            /** Format: int64 */
+            amount_minor?: number;
+        };
+        MemberRequirement: {
+            id: string;
+            member_id: string;
+            strength: components["schemas"]["MemberRequirementStrength"];
+            status: components["schemas"]["MemberRequirementStatus"];
+            text: string;
+            constraint?: components["schemas"]["MemberConstraint"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            withdrawn_at?: string;
+        };
+        CreateRequirementRequest: {
+            strength: components["schemas"]["MemberRequirementStrength"];
+            text: string;
+            constraint?: components["schemas"]["MemberConstraint"];
+        };
+        /** @enum {string} */
+        PositionTargetType: "candidate" | "proposal";
+        /** @enum {string} */
+        PositionStance: "support" | "oppose" | "withdraw";
+        MemberPosition: {
+            member_id: string;
+            target_type: components["schemas"]["PositionTargetType"];
+            target_id: string;
+            stance: components["schemas"]["PositionStance"];
+            /** Format: date-time */
+            updated_at: string;
+        };
+        SetPositionRequest: {
+            target_type: components["schemas"]["PositionTargetType"];
+            target_id: string;
+            stance: components["schemas"]["PositionStance"];
+        };
+        /** @enum {string} */
+        CandidateStatus: "suggested" | "resolved" | "rejected";
+        PlaceCandidate: {
+            id: string;
+            name: string;
+            status: components["schemas"]["CandidateStatus"];
+            source_message_ids: string[];
+            created_by: string;
+            place?: components["schemas"]["Place"];
+            resolved_by?: string;
+            reason?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            resolved_at?: string;
+        };
+        CreateCandidateRequest: {
+            name: string;
+            source_message_ids: string[];
+        };
+        /** @enum {string} */
+        ResolveCandidateOutcome: "resolved" | "rejected";
+        ResolveCandidateRequest: {
+            outcome: components["schemas"]["ResolveCandidateOutcome"];
+            place_id?: string;
+            reason?: string;
+        };
+        /** @enum {string} */
+        PlanProposalStatus: "awaiting_confirmation" | "pending" | "applied" | "withdrawn";
+        /** @enum {string} */
+        PlanProposalSource: "member" | "ai";
+        PlanProposal: {
+            id: string;
+            author_id: string;
+            status: components["schemas"]["PlanProposalStatus"];
+            source: components["schemas"]["PlanProposalSource"];
+            plan: components["schemas"]["PlanDraft"];
+            confirmed_assumptions: string[];
+            problems: string[];
+            /** Format: int64 */
+            applied_revision?: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        CreatePlanProposalRequest: {
+            plan: components["schemas"]["PlanDraft"];
+            confirmed_assumptions: string[];
+        };
+        PlanAssistantRequest: {
+            instruction: string;
+            pow?: components["schemas"]["PoWProof"];
+        };
+        ApplyPlanProposalRequest: {
+            /** Format: int64 */
+            revision: number;
+        };
+        MemberSummary: {
+            user_id: string;
+            is_self: boolean;
+        };
+        NegotiationSnapshot: {
+            trip_id: string;
+            /** Format: int64 */
+            cursor: number;
+            /** Format: int64 */
+            current_revision: number;
+            current_plan: components["schemas"]["PlanDraft"];
+            plan_blocked: boolean;
+            problems: string[];
+            members: components["schemas"]["MemberSummary"][];
+            messages: components["schemas"]["DiscussionMessage"][];
+            ai_calls: components["schemas"]["AICall"][];
+            requirements: components["schemas"]["MemberRequirement"][];
+            candidates: components["schemas"]["PlaceCandidate"][];
+            proposals: components["schemas"]["PlanProposal"][];
+            positions: components["schemas"]["MemberPosition"][];
+            position_summaries: components["schemas"]["TargetPositionSummary"][];
+        };
+        TargetPositionSummary: {
+            target_type: components["schemas"]["PositionTargetType"];
+            target_id: string;
+            supporters: string[];
+            opposers: string[];
+            undeclared: string[];
+        };
+        VersionDifference: {
+            path: string;
+            /** @enum {string} */
+            change: "added" | "removed" | "changed";
+            before?: unknown;
+            after?: unknown;
+        };
+        VersionComparison: {
+            trip_id: string;
+            /** Format: int64 */
+            from_revision: number;
+            /** Format: int64 */
+            to_revision: number;
+            differences: components["schemas"]["VersionDifference"][];
+        };
+        RevertSharedPlanRequest: {
+            /** Format: int64 */
+            revision: number;
+            /** Format: int64 */
+            target_revision: number;
         };
         EmptyRequest: Record<string, never>;
         CreatedInvitation: {
@@ -821,7 +1359,7 @@ export interface components {
             error: components["schemas"]["ErrorResponseError"];
         };
         /** @enum {string} */
-        ErrorResponseError: "invalid_json" | "request_too_large" | "unsupported_media_type" | "invalid_input" | "unauthenticated" | "not_found" | "conflict" | "forbidden" | "pow_required" | "pow_invalid" | "dependency_unavailable" | "rate_limited" | "method_not_allowed" | "internal_server_error";
+        ErrorResponseError: "invalid_json" | "request_too_large" | "unsupported_media_type" | "invalid_input" | "unauthenticated" | "not_found" | "conflict" | "forbidden" | "pow_required" | "pow_invalid" | "quota_exceeded" | "ai_disabled" | "dependency_unavailable" | "rate_limited" | "method_not_allowed" | "internal_server_error";
         PlanningError: {
             error: components["schemas"]["ErrorResponseError"];
             input_saved: boolean;
@@ -1877,6 +2415,531 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            default: components["responses"]["Error"];
+        };
+    };
+    getNegotiationSnapshot: {
+        parameters: {
+            query?: {
+                after_cursor?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current negotiation state or the latest state when no cursor is supplied */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NegotiationSnapshot"];
+                };
+            };
+            /** @description No negotiation changes after the supplied cursor */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listDiscussionMessages: {
+        parameters: {
+            query?: {
+                limit?: number;
+                before_sequence?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of shared discussion messages */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscussionMessageList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    createDiscussionMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDiscussionMessageRequest"];
+            };
+        };
+        responses: {
+            /** @description Appended message */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscussionMessage"];
+                };
+            };
+            400: components["responses"]["InvalidJSON"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["Error"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    invokeDiscussionAI: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiscussionAIRequest"];
+            };
+        };
+        responses: {
+            /** @description Recorded AI call and successful reply */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AICall"];
+                };
+            };
+            400: components["responses"]["InvalidJSON"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Error"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    createMemberRequirement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateRequirementRequest"];
+            };
+        };
+        responses: {
+            /** @description Active requirement */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberRequirement"];
+                };
+            };
+            400: components["responses"]["InvalidJSON"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["Error"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    withdrawMemberRequirement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+                requirement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Requirement withdrawn */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    setMemberPosition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPositionRequest"];
+            };
+        };
+        responses: {
+            /** @description Current position */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberPosition"];
+                };
+            };
+            400: components["responses"]["InvalidJSON"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["Error"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    createPlaceCandidate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCandidateRequest"];
+            };
+        };
+        responses: {
+            /** @description Unresolved place candidate */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaceCandidate"];
+                };
+            };
+            400: components["responses"]["InvalidJSON"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["Error"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    resolvePlaceCandidate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+                candidate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolveCandidateRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated candidate */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaceCandidate"];
+                };
+            };
+            400: components["responses"]["InvalidJSON"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["Error"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Error"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    createAIPlanProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanAssistantRequest"];
+            };
+        };
+        responses: {
+            /** @description Proposal awaiting creator confirmation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanProposal"];
+                };
+            };
+            400: components["responses"]["InvalidJSON"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Error"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    createPlanProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePlanProposalRequest"];
+            };
+        };
+        responses: {
+            /** @description Proposal awaiting creator confirmation */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanProposal"];
+                };
+            };
+            400: components["responses"]["InvalidJSON"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["Error"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    confirmPlanProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+                proposal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmptyRequest"];
+            };
+        };
+        responses: {
+            /** @description Confirmed pending proposal */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanProposal"];
+                };
+            };
+            400: components["responses"]["InvalidJSON"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            default: components["responses"]["Error"];
+        };
+    };
+    applyPlanProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+                proposal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyPlanProposalRequest"];
+            };
+        };
+        responses: {
+            /** @description New shared-plan revision */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedPlan"];
+                };
+            };
+            400: components["responses"]["InvalidJSON"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    withdrawPlanProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+                proposal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmptyRequest"];
+            };
+        };
+        responses: {
+            /** @description Proposal withdrawn */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["InvalidJSON"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            default: components["responses"]["Error"];
+        };
+    };
+    compareSharedPlanRevisions: {
+        parameters: {
+            query: {
+                from_revision: number;
+                to_revision: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Structured field differences */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionComparison"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    revertSharedPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevertSharedPlanRequest"];
+            };
+        };
+        responses: {
+            /** @description New shared-plan revision based on the selected old snapshot */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedPlan"];
+                };
+            };
+            400: components["responses"]["InvalidJSON"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };

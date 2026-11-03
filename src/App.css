@@ -284,3 +284,12 @@
 
 .proof-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; margin: 12px 0; border: 1px solid var(--line); border-radius: 8px; background: #edf4ec; color: #31583b; font-size: 13px; }
 .proof-progress .loader { width: 18px; height: 18px; }
+
+.chat-head-actions { display:flex; flex:none; align-items:center; flex-wrap:wrap; gap:8px; }
+@media (max-width:560px) {
+  .chat-head-shared { flex-wrap:wrap; }
+  .chat-head-shared .chat-head-copy { min-width:0; flex:1 1 180px; }
+  .chat-head-shared .trip-subline { flex-wrap:wrap; }
+  .chat-head-shared .chat-head-actions { flex:1 0 100%; justify-content:flex-end; }
+  .chat-head-shared .negotiation-open { min-width:0; max-width:100%; white-space:normal; }
+}

@@ -22,6 +22,21 @@ type SaveSharedPlanBody = components['schemas']['SaveSharedPlanRequest']
 type CreatedInvitation = components['schemas']['CreatedInvitation']
 type InvitationPreview = components['schemas']['InvitationPreview']
 type AcceptInvitationResponse = components['schemas']['AcceptInvitationResponse']
+type NegotiationSnapshot = components['schemas']['NegotiationSnapshot']
+type DiscussionMessage = components['schemas']['DiscussionMessage']
+type CreateDiscussionMessageBody = components['schemas']['CreateDiscussionMessageRequest']
+type DiscussionAIRequest = components['schemas']['DiscussionAIRequest']
+type AICall = components['schemas']['AICall']
+type MemberRequirement = components['schemas']['MemberRequirement']
+type CreateRequirementBody = components['schemas']['CreateRequirementRequest']
+type SetPositionBody = components['schemas']['SetPositionRequest']
+type PlaceCandidate = components['schemas']['PlaceCandidate']
+type CreateCandidateBody = components['schemas']['CreateCandidateRequest']
+type ResolveCandidateBody = components['schemas']['ResolveCandidateRequest']
+type PlanProposal = components['schemas']['PlanProposal']
+type CreatePlanProposalBody = components['schemas']['CreatePlanProposalRequest']
+type PlanAssistantBody = components['schemas']['PlanAssistantRequest']
+type VersionComparison = components['schemas']['VersionComparison']
 
 export interface ApiErrorData {
   status: number
@@ -243,8 +258,84 @@ export class ApiClient {
     return this.request<AcceptInvitationResponse>(`/invitations/${encodeURIComponent(invitationToken)}/accept`, { method: 'POST', token, body: {} })
   }
 
+  getNegotiation(token: string, tripId: string, afterCursor = 0, signal?: AbortSignal) {
+    return this.request<NegotiationSnapshot | undefined>(`/trips/${encodeURIComponent(tripId)}/negotiation?after_cursor=${afterCursor}`, { token, signal })
+  }
+
+  listDiscussionMessages(token: string, tripId: string, limit = 30, beforeSequence = 0, signal?: AbortSignal) {
+    const query = new URLSearchParams({ limit: String(limit), before_sequence: String(beforeSequence) })
+    return this.request<components['schemas']['DiscussionMessageList']>(`/trips/${encodeURIComponent(tripId)}/discussion?${query}`, { token, signal })
+  }
+
+  createDiscussionMessage(token: string, tripId: string, body: CreateDiscussionMessageBody, signal?: AbortSignal) {
+    return this.request<DiscussionMessage>(`/trips/${encodeURIComponent(tripId)}/discussion/messages`, { method: 'POST', token, body, signal })
+  }
+
+  invokeDiscussionAI(token: string, tripId: string, body: DiscussionAIRequest, signal?: AbortSignal) {
+    return this.request<AICall>(`/trips/${encodeURIComponent(tripId)}/discussion/ai`, { method: 'POST', token, body, timeoutMs: 330_000, signal })
+  }
+
+  createRequirement(token: string, tripId: string, body: CreateRequirementBody) {
+    return this.request<MemberRequirement>(`/trips/${encodeURIComponent(tripId)}/requirements`, { method: 'POST', token, body })
+  }
+
+  withdrawRequirement(token: string, tripId: string, requirementId: string) {
+    return this.request<void>(`/trips/${encodeURIComponent(tripId)}/requirements/${encodeURIComponent(requirementId)}`, { method: 'DELETE', token })
+  }
+
+  setPosition(token: string, tripId: string, body: SetPositionBody) {
+    return this.request<components['schemas']['MemberPosition']>(`/trips/${encodeURIComponent(tripId)}/positions`, { method: 'PUT', token, body })
+  }
+
+  createCandidate(token: string, tripId: string, body: CreateCandidateBody) {
+    return this.request<PlaceCandidate>(`/trips/${encodeURIComponent(tripId)}/candidates`, { method: 'POST', token, body })
+  }
+
+  resolveCandidate(token: string, tripId: string, candidateId: string, body: ResolveCandidateBody) {
+    return this.request<PlaceCandidate>(`/trips/${encodeURIComponent(tripId)}/candidates/${encodeURIComponent(candidateId)}`, { method: 'PUT', token, body })
+  }
+
+  searchPlaces(token: string, query: string, city = '') {
+    const params = new URLSearchParams({ query, ...(city ? { city } : {}) })
+    return this.request<components['schemas']['PlaceList']>(`/places?${params}`, { token })
+  }
+
+  assistPlan(token: string, tripId: string, body: PlanAssistantBody, signal?: AbortSignal) {
+    return this.request<PlanProposal>(`/trips/${encodeURIComponent(tripId)}/assistant/plan`, { method: 'POST', token, body, timeoutMs: 330_000, signal })
+  }
+
+  createPlanProposal(token: string, tripId: string, body: CreatePlanProposalBody) {
+    return this.request<PlanProposal>(`/trips/${encodeURIComponent(tripId)}/plan-proposals`, { method: 'POST', token, body })
+  }
+
+  confirmPlanProposal(token: string, tripId: string, proposalId: string) {
+    return this.request<PlanProposal>(`/trips/${encodeURIComponent(tripId)}/plan-proposals/${encodeURIComponent(proposalId)}/confirm`, { method: 'POST', token, body: {} })
+  }
+
+  applyPlanProposal(token: string, tripId: string, proposalId: string, revision: number) {
+    return this.request<SharedPlan>(`/trips/${encodeURIComponent(tripId)}/plan-proposals/${encodeURIComponent(proposalId)}/apply`, { method: 'POST', token, body: { revision } })
+  }
+
+  withdrawPlanProposal(token: string, tripId: string, proposalId: string) {
+    return this.request<void>(`/trips/${encodeURIComponent(tripId)}/plan-proposals/${encodeURIComponent(proposalId)}/withdraw`, { method: 'POST', token, body: {} })
+  }
+
   getSharedPlan(token: string, tripId: string) {
     return this.request<SharedPlan>(`/trips/${encodeURIComponent(tripId)}/shared-plan`, { token })
+  }
+
+  getSharedPlanHistory(token: string, tripId: string, limit = 20, beforeRevision = 0) {
+    const query = new URLSearchParams({ limit: String(limit), before_revision: String(beforeRevision) })
+    return this.request<components['schemas']['SharedPlanHistory']>(`/trips/${encodeURIComponent(tripId)}/shared-plan/history?${query}`, { token })
+  }
+
+  compareSharedPlan(token: string, tripId: string, fromRevision: number, toRevision: number) {
+    const query = new URLSearchParams({ from_revision: String(fromRevision), to_revision: String(toRevision) })
+    return this.request<VersionComparison>(`/trips/${encodeURIComponent(tripId)}/shared-plan/compare?${query}`, { token })
+  }
+
+  revertSharedPlan(token: string, tripId: string, revision: number, targetRevision: number) {
+    return this.request<SharedPlan>(`/trips/${encodeURIComponent(tripId)}/shared-plan/revert`, { method: 'POST', token, body: { revision, target_revision: targetRevision } })
   }
 
   saveSharedPlan(token: string, tripId: string, body: SaveSharedPlanBody) {
