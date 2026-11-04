@@ -31,8 +31,8 @@ test('trip tools follow the real draft and preview each stop before returning to
   await expect(page.getByRole('term').filter({ hasText: '目的地' })).toHaveCount(0)
   await page.getByRole('button', { name: '地点总览' }).click()
   const tools = page.getByRole('complementary', { name: '出行规划工具' })
-  await expect(tools.getByText('西湖', { exact: true })).toBeVisible()
-  await expect(tools.getByText('杭州老街', { exact: true })).toBeVisible()
+  await expect(tools.locator('.trip-place-item').getByText('西湖', { exact: true })).toBeVisible()
+  await expect(tools.locator('.trip-place-item').getByText('杭州老街', { exact: true })).toBeVisible()
   await expect(page.getByText('还没有确定的地点安排。')).toHaveCount(0)
 
   await page.getByRole('button', { name: '行程预览' }).click()

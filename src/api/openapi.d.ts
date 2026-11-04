@@ -235,6 +235,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/maps/static": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Render a static map of a bounded GCJ-02 viewport
+         * @description Returns a PNG for the requested center, zoom, size and up to ten markers. Stateless and read-only; does not modify a trip or plan. Requires server-side AMAP_API_KEY. Panning, zooming and place selection are client interactions.
+         */
+        post: operations["renderStaticMap"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/trips": {
         parameters: {
             query?: never;
@@ -868,6 +888,18 @@ export interface components {
             /** @enum {string} */
             source: "amap";
         };
+        StaticMapMarker: {
+            coordinate: components["schemas"]["GeoCoordinate"];
+            /** @description Optional label supported by Amap: one digit, uppercase ASCII letter or Han character. */
+            label?: string;
+        };
+        StaticMapRequest: {
+            center: components["schemas"]["GeoCoordinate"];
+            zoom: number;
+            width: number;
+            height: number;
+            markers?: components["schemas"]["StaticMapMarker"][];
+        };
         PoWChallengeRequest: {
             /** @enum {string} */
             purpose: "registration" | "ai_discussion";
@@ -1488,7 +1520,7 @@ export interface components {
         };
     };
     headers: {
-        /** @description Responses containing credentials must not be cached. */
+        /** @description Sensitive responses must not be cached. */
         NoStore: "no-store";
     };
     pathItems: never;
@@ -1871,6 +1903,40 @@ export interface operations {
             400: components["responses"]["InvalidJSON"];
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["Error"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Error"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    renderStaticMap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaticMapRequest"];
+            };
+        };
+        responses: {
+            /** @description Static map image with GCJ-02-aligned markers; attribution is included in the image */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    "X-Content-Type-Options"?: "nosniff";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                };
+            };
+            400: components["responses"]["InvalidJSON"];
+            401: components["responses"]["Unauthenticated"];
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
             422: components["responses"]["Error"];

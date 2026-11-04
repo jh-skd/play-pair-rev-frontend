@@ -37,6 +37,7 @@ type PlanProposal = components['schemas']['PlanProposal']
 type CreatePlanProposalBody = components['schemas']['CreatePlanProposalRequest']
 type PlanAssistantBody = components['schemas']['PlanAssistantRequest']
 type VersionComparison = components['schemas']['VersionComparison']
+type StaticMapBody = paths['/maps/static']['post']['requestBody']['content']['application/json']
 
 export interface ApiErrorData {
   status: number
@@ -87,6 +88,51 @@ const apiErrorMessage = (code: string, status: number) => {
 
 export type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
 
+type RequestOptions = {
+  method?: string
+  token?: string | null
+  body?: unknown
+  timeoutMs?: number
+  signal?: AbortSignal
+}
+
+const MAX_MAP_IMAGE_BYTES = 4 * 1024 * 1024
+const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10]
+
+async function readMapImage(response: Response): Promise<Blob> {
+  const invalidImage = () => new ApiError({ status: 502, code: 'invalid_image', inputSaved: false })
+  const contentType = response.headers.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase()
+  const declaredSize = Number(response.headers.get('Content-Length'))
+  if (contentType !== 'image/png' || declaredSize > MAX_MAP_IMAGE_BYTES || !response.body) {
+    await response.body?.cancel()
+    throw invalidImage()
+  }
+
+  const reader = response.body.getReader()
+  const chunks: ArrayBuffer[] = []
+  let size = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      size += value.byteLength
+      if (size > MAX_MAP_IMAGE_BYTES) {
+        await reader.cancel()
+        throw invalidImage()
+      }
+      chunks.push(value.slice().buffer)
+    }
+  } finally {
+    reader.releaseLock()
+  }
+
+  if (size < PNG_SIGNATURE.length) throw invalidImage()
+  const image = new Blob(chunks, { type: 'image/png' })
+  const signature = new Uint8Array(await image.slice(0, PNG_SIGNATURE.length).arrayBuffer())
+  if (!PNG_SIGNATURE.every((byte, index) => signature[index] === byte)) throw invalidImage()
+  return image
+}
+
 export class ApiClient {
   private readonly fetcher: FetchLike
   private readonly baseUrl: string
@@ -96,26 +142,23 @@ export class ApiClient {
     this.baseUrl = baseUrl
   }
 
-  private async request<T>(
+  private async exchange<T>(
     path: string,
-    options: {
-      method?: string
-      token?: string | null
-      body?: unknown
-      timeoutMs?: number
-      signal?: AbortSignal
-    } = {},
+    options: RequestOptions,
+    accept: string,
+    read: (response: Response) => Promise<T>,
   ): Promise<T> {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 15_000)
     const cancel = () => controller.abort()
     options.signal?.addEventListener('abort', cancel, { once: true })
     if (options.signal?.aborted) controller.abort()
-    const headers = new Headers({ Accept: 'application/json' })
+    const headers = new Headers({ Accept: accept })
     if (options.body !== undefined) headers.set('Content-Type', 'application/json')
     if (options.token) headers.set('Authorization', `Bearer ${options.token}`)
 
     try {
+      controller.signal.throwIfAborted()
       const response = await this.fetcher(`${this.baseUrl}${path}`, {
         method: options.method ?? 'GET',
         headers,
@@ -123,9 +166,9 @@ export class ApiClient {
         ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
       })
 
-      if (response.status === 204) return undefined as T
-      const payload: unknown = await response.json().catch(() => null)
+      controller.signal.throwIfAborted()
       if (!response.ok) {
+        const payload: unknown = await response.json().catch(() => null)
         const error = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {}
         throw new ApiError({
           status: response.status,
@@ -134,11 +177,13 @@ export class ApiClient {
           ...(typeof error.revision === 'number' ? { revision: error.revision } : {}),
         })
       }
-      if (payload === null || typeof payload !== 'object') {
-        throw new ApiError({ status: 502, code: 'invalid_json', inputSaved: false })
-      }
-      return payload as T
+      const value = await read(response)
+      controller.signal.throwIfAborted()
+      return value
     } catch (error) {
+      if (controller.signal.aborted) {
+        throw new ApiError({ status: 408, code: options.signal?.aborted ? 'request_cancelled' : 'request_timeout', inputSaved: false })
+      }
       if (error instanceof ApiError) throw error
       if (error instanceof DOMException && error.name === 'AbortError') {
         throw new ApiError({ status: 408, code: options.signal?.aborted ? 'request_cancelled' : 'request_timeout', inputSaved: false })
@@ -148,6 +193,17 @@ export class ApiClient {
       clearTimeout(timer)
       options.signal?.removeEventListener('abort', cancel)
     }
+  }
+
+  private request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+    return this.exchange(path, options, 'application/json', async (response) => {
+      if (response.status === 204) return undefined as T
+      const payload: unknown = await response.json().catch(() => null)
+      if (payload === null || typeof payload !== 'object') {
+        throw new ApiError({ status: 502, code: 'invalid_json', inputSaved: false })
+      }
+      return payload as T
+    })
   }
 
   createPoWChallenge(purpose: components['schemas']['PoWChallengeRequest']['purpose'], token?: string, signal?: AbortSignal) {
@@ -295,9 +351,13 @@ export class ApiClient {
     return this.request<PlaceCandidate>(`/trips/${encodeURIComponent(tripId)}/candidates/${encodeURIComponent(candidateId)}`, { method: 'PUT', token, body })
   }
 
-  searchPlaces(token: string, query: string, city = '') {
+  searchPlaces(token: string, query: string, city = '', signal?: AbortSignal) {
     const params = new URLSearchParams({ query, ...(city ? { city } : {}) })
-    return this.request<components['schemas']['PlaceList']>(`/places?${params}`, { token })
+    return this.request<components['schemas']['PlaceList']>(`/places?${params}`, { token, signal })
+  }
+
+  renderStaticMap(token: string, body: StaticMapBody, signal?: AbortSignal): Promise<Blob> {
+    return this.exchange('/maps/static', { method: 'POST', token, body, signal }, 'image/png', readMapImage)
   }
 
   assistPlan(token: string, tripId: string, body: PlanAssistantBody, signal?: AbortSignal) {

@@ -31,6 +31,63 @@ function readFixture(): IntegrationFixture {
 const fixture = readFixture()
 const base = `/trips/${encodeURIComponent(fixture.trip_id)}`
 
+test('the real static map endpoint authenticates, validates and reports missing provider configuration without changing the plan', async ({ request }) => {
+  const data: Schema['StaticMapRequest'] = {
+    center: { longitude: 120.142, latitude: 30.248 }, zoom: 14, width: 800, height: 480,
+    markers: [{ coordinate: { longitude: 120.142, latitude: 30.248 }, label: '1' }],
+  }
+  const anonymous = await request.post('/api/maps/static', { data })
+  expect(anonymous.status()).toBe(401)
+  const login = await request.post('/api/sessions', { data: fixture.member.credentials })
+  expect(login.status()).toBe(201)
+  const session = await login.json() as Schema['Session']
+  const headers = { Authorization: `Bearer ${session.token}` }
+  try {
+    const before = await request.get(`/api${base}/shared-plan`, { headers })
+    expect(before.status()).toBe(200)
+    const initial = await before.json() as Schema['SharedPlan']
+    for (const invalid of [{ ...data, zoom: 18 }, { ...data, markers: Array.from({ length: 11 }, () => data.markers![0]) }]) {
+      const response = await request.post('/api/maps/static', { headers, data: invalid })
+      expect(response.status()).toBe(422)
+      expect(await response.json()).toEqual({ error: 'invalid_input' })
+    }
+    // The isolated runtime deliberately has no AMAP_API_KEY: this verifies a real failure, not a provider success.
+    const unavailable = await request.post('/api/maps/static', { headers, data })
+    expect(unavailable.status()).toBe(503)
+    expect(unavailable.headers()['content-type']).toContain('application/json')
+    expect(await unavailable.json()).toEqual({ error: 'dependency_unavailable' })
+    const after = await request.get(`/api${base}/shared-plan`, { headers })
+    expect(after.status()).toBe(200)
+    expect(await after.json()).toEqual(initial)
+  } finally {
+    expect((await request.delete('/api/sessions/current', { headers })).status()).toBe(204)
+  }
+})
+
+test('the real map search shows provider unavailability and allows retry without guessing coordinates', async ({ page }) => {
+  const requests: string[] = []
+  page.on('request', (request) => {
+    const url = new URL(request.url())
+    if (url.pathname.startsWith('/api/')) requests.push(`${request.method()} ${url.pathname.slice(4)}`)
+  })
+  await loginMember(page)
+  const map = page.getByRole('region', { name: 'Trip map', exact: true })
+  await expect(map).toBeVisible()
+  expect(requests.filter((path) => path === 'GET /places' || path === 'POST /maps/static')).toEqual([])
+  await map.getByRole('textbox', { name: 'City', exact: true }).fill('Hangzhou')
+  await map.getByRole('textbox', { name: 'Place or keyword', exact: true }).fill('[ISOLATED TEST] West Lake')
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    await withResponse(page, 'GET', '/places', 503,
+      () => map.getByRole('button', { name: 'Search places', exact: true }).click())
+    await expect(map.getByRole('alert')).toHaveText('The map service is temporarily unavailable. Please try again later.')
+    await expect(map.getByRole('button', { name: 'Search places', exact: true })).toBeEnabled()
+  }
+  await expect(map.getByRole('textbox', { name: 'Place or keyword', exact: true })).toHaveValue('[ISOLATED TEST] West Lake')
+  expect(requests.filter((path) => path === 'POST /maps/static')).toEqual([])
+  expect(requests.filter((path) => path.endsWith('/discussion/ai') || path.endsWith('/assistant/plan'))).toEqual([])
+  await page.screenshot({ path: 'output/playwright/static-map-real-unconfigured.png', fullPage: true })
+})
+
 async function loginMember(page: Page) {
   await page.goto('/login')
   await expect(page.locator('html')).toHaveAttribute('lang', 'en')

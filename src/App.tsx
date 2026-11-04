@@ -1093,7 +1093,7 @@ function TripView({
           </div>
         </div>
         <WorkbenchResizer width={workbenchWidth} onResize={setWorkbenchWidth} />
-        <TripTools key={trip.id} draft={shared.plan} published problems={[]} onOpenPlan={() => { setTab('plan'); requestAnimationFrame(() => { memberScrollRef.current?.scrollTo({ top: 0 }); memberScrollRef.current?.focus() }) }} onSuggestPlace={() => undefined} />
+        <TripTools key={`${trip.id}:${token}`} token={token} tripId={trip.id} draft={shared.plan} published problems={[]} onUnauthorized={onUnauthorized} onOpenPlan={() => { setTab('plan'); requestAnimationFrame(() => { memberScrollRef.current?.scrollTo({ top: 0 }); memberScrollRef.current?.focus() }) }} onSuggestPlace={() => undefined} />
       </section>
     )
   }
@@ -1166,7 +1166,7 @@ function TripView({
         {tab === 'negotiation' && <section className="chat-pane negotiation-pane" aria-label={t('协商工作区')}><header className="chat-head"><button type="button" className="back-link" onClick={closePlan}><ArrowLeft size={15} aria-hidden="true" />{t('返回聊天')}</button><div className="chat-head-copy"><strong>{t('协商工作区')}</strong></div><button type="button" className="quiet-link" onClick={openPlan}>{t('查看当前计划')}</button></header><div className="plan-scroll">{negotiation}</div></section>}
       </div>
       <WorkbenchResizer width={workbenchWidth} onResize={setWorkbenchWidth} />
-      <TripTools key={trip.id} draft={draft} published={Boolean(planning.published)} problems={problems} onOpenPlan={() => openPlan()} onSuggestPlace={suggestPlace} />
+      <TripTools key={`${trip.id}:${token}`} token={token} tripId={trip.id} draft={draft} published={Boolean(planning.published)} problems={problems} onUnauthorized={onUnauthorized} onOpenPlan={() => openPlan()} onSuggestPlace={suggestPlace} />
       {inviting && <InviteDialog invitations={invitations} onCreate={onCreateInvitation} onRevoke={onRevokeInvitation} onClose={() => setInviting(false)} onToast={onToast} />}
     </section>
   )
