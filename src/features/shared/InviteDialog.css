@@ -1,0 +1,14 @@
+.invite-share-field + .invite-share-field { margin-top:12px; }
+.invite-share-field > label { display:block; margin-bottom:5px; color:#5d6b59; font-size:12px; font-weight:600; }
+.invite-share-field .button-secondary { flex:none; min-height:44px; }
+.invite-share-field input { min-height:44px; }
+.invite-publish-note { margin:0 0 16px; padding:14px; border:1px solid #d7e7d7; border-radius:10px; color:#47684d; background:#f2f8f1; font-size:13px; line-height:1.6; }
+.invite-publish-note p { margin:6px 0 12px; }
+.invite-publish-note .button-secondary { min-height:44px; }
+.invite-local-note { margin:0 0 14px; color:#735f37; font-size:12px; line-height:1.6; }
+@media (max-width:400px) {
+  .invite-share-field .invite-link-field { flex-wrap:wrap; }
+  .invite-share-field input { box-sizing:border-box; flex-basis:100%; width:100%; }
+  .invite-share-field .button-secondary { width:100%; }
+  .invite-dialog .invite-row-meta { align-items:flex-start; flex-direction:column; }
+}

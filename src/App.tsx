@@ -43,6 +43,8 @@ import { parseInviteToken } from './features/shared/invite-link'
 import { type SharedSaveResult } from './features/shared/SharedPlanEditor'
 import { SharedPlanPanel } from './features/shared/SharedPlanPanel'
 import { NegotiationWorkspace } from './features/negotiation/NegotiationWorkspace'
+import { MessageRecovery } from './features/chat/MessageRecovery'
+import { useMessageComposer } from './features/chat/use-message-composer'
 import './features/shared/SharedPlan.css'
 import { useProofAction } from './lib/use-proof-action'
 import { PoWError } from './lib/pow'
@@ -540,11 +542,14 @@ function App() {
 
   async function createInvitation(tripId: string) {
     if (!token) return ''
+    const epoch = sessionEpoch.current
     try {
       const created = await api.createInvitation(token, tripId)
+      if (epoch !== sessionEpoch.current) return ''
       setInvitations((current) => ({ ...current, [tripId]: [{ ...created, revoked: false }, ...(current[tripId] ?? [])] }))
       return ''
     } catch (error) {
+      if (epoch !== sessionEpoch.current) return ''
       if (expireIfUnauthorized(error)) return ''
       if (error instanceof ApiError && error.status === 409) return 'V1 发布后才能邀请朋友。'
       return errorText(error)
@@ -553,12 +558,15 @@ function App() {
 
   async function revokeInvitation(tripId: string, invitation: InviteRecord) {
     if (!token) return ''
+    const epoch = sessionEpoch.current
     try {
       await api.revokeInvitation(token, tripId, invitation.id)
+      if (epoch !== sessionEpoch.current) return ''
       setInvitations((current) => ({ ...current, [tripId]: (current[tripId] ?? []).map((item) => item.id === invitation.id ? { ...item, revoked: true } : item) }))
       setToast(t('行程邀请已撤销，已加入的成员不受影响。'))
       return ''
     } catch (error) {
+      if (epoch !== sessionEpoch.current) return ''
       if (expireIfUnauthorized(error)) return ''
       return errorText(error)
     }
@@ -566,13 +574,17 @@ function App() {
 
   async function acceptInvitation(invitationToken: string) {
     if (!token) return ''
+    const epoch = sessionEpoch.current
     try {
       const { trip_id: tripId } = await api.acceptInvitation(token, invitationToken)
+      if (epoch !== sessionEpoch.current) return ''
       await loadTrips(token)
+      if (epoch !== sessionEpoch.current) return ''
       navigate(`/trips/${encodeURIComponent(tripId)}`)
       setToast(t('已加入这次出行。'))
       return ''
     } catch (error) {
+      if (epoch !== sessionEpoch.current) return ''
       if (error instanceof ApiError && error.status === 401) {
         setInviteReturn(location.pathname)
         clearSession()
@@ -685,7 +697,7 @@ function App() {
               )} />
               <Route path="/trips/:tripId" element={(
                 <TripView
-                  key={activeId ?? 'trip'}
+                  key={`${token}:${activeId ?? 'trip'}`}
                   token={token}
                   trip={routeTrip}
                   planning={routePlanning}
@@ -893,7 +905,7 @@ function HomeView({
     event.preventDefault()
     const invitation = parseInviteToken(joinText)
     if (!invitation) {
-      setJoinError(t('没有识别出行程邀请，请粘贴完整的邀请链接。'))
+      setJoinError(t('没有识别出行程邀请，请粘贴完整的邀请码或邀请链接。'))
       return
     }
     setJoinError('')
@@ -931,7 +943,7 @@ function HomeView({
             <label htmlFor="join-invite">{t('通过行程邀请加入')}</label>
           </div>
           <div className="home-join-row">
-            <input id="join-invite" value={joinText} autoComplete="off" spellCheck={false} aria-invalid={Boolean(joinError)} aria-describedby={joinError ? 'join-invite-error' : undefined} onChange={(event) => { setJoinText(event.target.value); setJoinError('') }} placeholder={t('粘贴朋友发来的邀请链接')} />
+            <input id="join-invite" value={joinText} autoComplete="off" spellCheck={false} aria-invalid={Boolean(joinError)} aria-describedby={joinError ? 'join-invite-error' : undefined} onChange={(event) => { setJoinText(event.target.value); setJoinError('') }} placeholder={t('粘贴朋友发来的邀请码或邀请链接')} />
             <button type="submit" className="button-secondary" disabled={!joinText.trim()}>{t('查看邀请')}</button>
           </div>
           {joinError && <p id="join-invite-error" className="form-error" role="alert">{joinError}</p>}
@@ -993,8 +1005,7 @@ function TripView({
   aiDisabled: boolean
 }) {
   const [tab, setTab] = useState<'discussion' | 'plan' | 'negotiation'>('discussion')
-  const [message, setMessage] = useState('')
-  const sendingRef = useRef(false)
+  const { message, setMessage, pending, recoveries, unexpectedFailure, submit, recover } = useMessageComposer()
   const [inviting, setInviting] = useState(false)
   const [workbenchWidth, setWorkbenchWidth] = useWorkbenchWidth()
   const workbenchStyle = { '--workbench': `${workbenchWidth}px` } as CSSProperties
@@ -1007,15 +1018,8 @@ function TripView({
   const canPublish = Boolean(planning?.draft && problems.length === 0 && allAssumptionsConfirmed && !planning.published && !loading)
 
   async function submitMessage() {
-    const submitted = message
-    const text = submitted.trim()
-    if (!text || loading || sendingRef.current) return
-    sendingRef.current = true
-    try {
-      if (await onSend(text)) setMessage((current) => current === submitted ? '' : current)
-    } finally {
-      sendingRef.current = false
-    }
+    if (loading) return
+    await submit(onSend)
   }
 
   const backToChatRef = useRef<HTMLButtonElement>(null)
@@ -1109,7 +1113,7 @@ function TripView({
               <h1>{planning.published?.plan.title || trip.idea}</h1>
               <div className="trip-subline"><span>{t("修订 ")}{shared?.revision ?? planning.revision}</span><span className="dot-separator">·</span><span>{planning.published ? t('V1 已发布') : t('AI 规划中')}</span></div>
             </div>
-            {shared && <div className="chat-head-actions">{openNegotiation}</div>}
+            <div className="chat-head-actions">{shared && openNegotiation}<button type="button" className="button-secondary invite-open" onClick={() => setInviting(true)}><UserPlus size={16} aria-hidden="true" />{t('邀请朋友')}</button></div>
           </header>
           {error && <div className="inline-error" role="alert"><TriangleAlert size={17} /><span>{t(error)}</span><button className="inline-retry" onClick={onRefresh}>{t("刷新状态")}</button></div>}
           <div className="conversation" aria-live="polite">
@@ -1121,13 +1125,18 @@ function TripView({
                 <div className="message-body"><span className="sr-only">{item.role === 'assistant' ? 'Play Pair' : t('你')}</span><p>{item.content}</p></div>
               </article>
             ))}
+            {pending !== null && <article className="message user pending" aria-label={t('待确认的消息')}>
+              <span className="self-avatar" aria-hidden="true">{selfInitial}</span>
+              <div className="message-body"><span className="sr-only">{t('你')}</span><p>{pending}</p><small role="status">{t('发送中…')}</small></div>
+            </article>}
             {loading && !solving && <div className="thinking-row"><span className="typing-dots"><i /><i /><i /></span><span>{t("正在整理这次出行…")}</span></div>}
           </div>
           {aiDisabled && !planning.published && <p className="proof-progress" role="status">{t("AI 讨论已暂停。你仍可查看计划和确认假设；恢复后可再次发送。")}</p>}
           {solving && <div className="proof-progress" role="status"><span className="loader" />{t("安全校验进行中，页面仍可操作。")}<button type="button" className="quiet-link" onClick={onCancelProof}>{t("取消校验")}</button></div>}
-          {planning.published && <div className="published-banner"><CheckCircle2 size={17} /><span>{t("V1 已发布，AI 讨论已结束。之后的修改在“计划”里和成员一起编辑。")}</span><div className="published-actions"><button type="button" className="banner-link" onClick={() => openPlan()}>{t("查看计划")}</button>{exportButton}<button type="button" className="button-primary invite-open" onClick={() => setInviting(true)}><UserPlus size={16} />{t('邀请朋友')}</button></div></div>}
+          {planning.published && <div className="published-banner"><CheckCircle2 size={17} /><span>{t("V1 已发布，AI 讨论已结束。之后的修改在“计划”里和成员一起编辑。")}</span><div className="published-actions"><button type="button" className="banner-link" onClick={() => openPlan()}>{t("查看计划")}</button>{exportButton}</div></div>}
           {!planning.published && (
             <form className="composer" onSubmit={(event) => { event.preventDefault(); void submitMessage() }}>
+              <MessageRecovery messages={recoveries} occupied={message.length > 0} unexpectedFailure={unexpectedFailure} onRecover={recover} />
               <div className="composer-tools" role="toolbar" aria-label={t('聊天工具')}>
                 <button type="button" className="composer-tool unavailable" title={t('群相册暂未开放')} aria-description={t('群相册暂未开放')} onClick={() => onToast(t('群相册暂未开放：后端还没有照片存储，接入后会在这里上传和查看。'))}><Images size={18} /><span>{t('群相册')}</span></button>
                 <button type="button" className="composer-tool unavailable" title={t('投票暂未开放')} aria-description={t('投票暂未开放')} onClick={() => onToast(t('投票暂未开放：多人共同决定属于后续模块，开放后会在这里发起。'))}><Vote size={18} /><span>{t('发起投票')}</span></button>
@@ -1135,7 +1144,7 @@ function TripView({
               </div>
               <label className="sr-only" htmlFor="message">{t("继续讨论群聊")}</label>
               <textarea id="message" rows={4} maxLength={4000} value={message} onChange={(event) => setMessage(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); void submitMessage() } }} placeholder={t("在群聊里补充想法…")} />
-              <div className="composer-foot"><span>{t("Enter 发送 · Shift + Enter 换行")}</span><button type="submit" className="send-button" aria-label={t("发送消息")} disabled={!message.trim() || loading}>{t('发送')}</button></div>
+              <div className="composer-foot"><span>{t("Enter 发送 · Shift + Enter 换行")}</span><button type="submit" className="send-button" aria-label={t("发送消息")} disabled={!message.trim() || loading || pending !== null}>{t('发送')}</button></div>
             </form>
           )}
         </div>
@@ -1143,7 +1152,7 @@ function TripView({
           <header className={`chat-head ${shared ? 'chat-head-shared' : ''}`}>
             <button ref={backToChatRef} type="button" className="back-link" onClick={closePlan}><ArrowLeft size={15} />{t('返回聊天')}</button>
             <div className="chat-head-copy"><strong>{t('计划')}</strong></div>
-            {planning.published && <div className="chat-head-actions">{exportButton}{openNegotiation}</div>}
+            <div className="chat-head-actions">{planning.published && <>{exportButton}{openNegotiation}</>}<button type="button" className="button-secondary invite-open" onClick={() => setInviting(true)}><UserPlus size={16} aria-hidden="true" />{t('邀请朋友')}</button></div>
           </header>
           <div className="plan-scroll">
           {shared ? <SharedPlanPanel shared={shared} userId={userId} ownerId={trip.owner_id} busy={sharedBusy} loading={loading} onSave={onSaveShared} onRefresh={onRefresh} /> : <div className="plan-page">
@@ -1167,7 +1176,7 @@ function TripView({
       </div>
       <WorkbenchResizer width={workbenchWidth} onResize={setWorkbenchWidth} />
       <TripTools key={`${trip.id}:${token}`} token={token} tripId={trip.id} draft={draft} published={Boolean(planning.published)} problems={problems} onUnauthorized={onUnauthorized} onOpenPlan={() => openPlan()} onSuggestPlace={suggestPlace} />
-      {inviting && <InviteDialog invitations={invitations} onCreate={onCreateInvitation} onRevoke={onRevokeInvitation} onClose={() => setInviting(false)} onToast={onToast} />}
+      {inviting && <InviteDialog published={Boolean(planning.published)} invitations={invitations} onOpenPlan={() => { setInviting(false); openPlan() }} onCreate={onCreateInvitation} onRevoke={onRevokeInvitation} onClose={() => setInviting(false)} onToast={onToast} />}
     </section>
   )
 }

@@ -15,10 +15,16 @@ function seedFriendTrip(mockApi: MockApi, joined: boolean) {
   mockApi.invitations.set(inviteToken, { id: 'inv-f', tripId: friendTrip.id })
 }
 
-test('unpublished trips offer no invitations and never read the shared plan', async ({ page, mockApi }) => {
+test('unpublished trips explain invitation prerequisites without creating an invite or reading the shared plan', async ({ page, mockApi }) => {
   await page.goto('/trips/' + tripA.id)
   await expect(page.getByRole('textbox', { name: '继续讨论群聊' })).toBeEnabled()
-  await expect(page.getByRole('button', { name: '邀请朋友' })).toHaveCount(0)
+  await page.getByRole('button', { name: '邀请朋友' }).click()
+  const dialog = page.getByRole('dialog', { name: '邀请朋友加入' })
+  await expect(dialog.getByText('先发布 V1，再邀请朋友')).toBeVisible()
+  await expect(dialog.getByRole('button', { name: '生成行程邀请' })).toBeDisabled()
+  expect(mockApi.count('POST', '/trips/trip-a/invitations')).toBe(0)
+  await dialog.getByRole('button', { name: '查看计划并发布 V1' }).click()
+  await expect(page.getByRole('region', { name: '计划', exact: true })).toBeVisible()
   expect(mockApi.count('GET', '/trips/trip-a/shared-plan')).toBe(0)
 })
 
@@ -87,7 +93,7 @@ test('home accepts a pasted invite link and rejects other text', async ({ page }
   const field = page.getByRole('textbox', { name: '通过行程邀请加入' })
   await field.fill('hello')
   await page.getByRole('button', { name: '查看邀请' }).click()
-  await expect(page.getByRole('alert')).toHaveText('没有识别出行程邀请，请粘贴完整的邀请链接。')
+  await expect(page.getByRole('alert')).toHaveText('没有识别出行程邀请，请粘贴完整的邀请码或邀请链接。')
   await field.fill(`  https://playpair.example/#/invite/${inviteToken}  `)
   await page.getByRole('button', { name: '查看邀请' }).click()
   await expect(page).toHaveURL(new RegExp(`/invite/${inviteToken}$`))

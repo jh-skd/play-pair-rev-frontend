@@ -265,3 +265,74 @@ test('the real member workspace fits narrow screens and preserves a draft when s
     await workspace.getByRole('tab', { name: 'Discussion', exact: true }).click()
   }
 })
+
+test('the owner generates an invite from Plan and an existing member opens its code against the real backend', async ({ page, browser, baseURL }) => {
+  await page.goto('/login')
+  await page.getByLabel('Email', { exact: true }).fill(fixture.owner.credentials.email)
+  await page.getByLabel('Password', { exact: true }).fill(fixture.owner.credentials.password)
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await expect(page).toHaveURL('/')
+  const ownerToken = await page.evaluate(() => sessionStorage.getItem('playpair.m1.session.v1'))
+  expect(ownerToken).toBeTruthy()
+  const ownerHeaders = { Authorization: `Bearer ${ownerToken}` }
+  await page.goto(base)
+  await page.getByRole('button', { name: 'View published plan', exact: true }).click()
+  const plan = page.getByRole('region', { name: 'Plan', exact: true })
+  await plan.getByRole('button', { name: 'Invite friends', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Invite friends to join', exact: true })
+  let created: Schema['CreatedInvitation'] | null = null
+  let revoked = false
+  const memberContext = await browser.newContext({ baseURL })
+  const memberPage = await memberContext.newPage()
+  const paths: string[] = []
+  for (const current of [page, memberPage]) {
+    current.on('request', (request) => {
+      const url = new URL(request.url())
+      if (url.pathname.startsWith('/api/')) paths.push(url.pathname.slice(4))
+    })
+  }
+  // The second browser context has its own login and only static fonts are intercepted.
+  await memberPage.route('https://fonts.googleapis.com/**', (route) => route.fulfill({ contentType: 'text/css', body: '' }))
+  await memberPage.route('https://fonts.gstatic.com/**', (route) => route.abort())
+  try {
+    const response = await withResponse(page, 'POST', `${base}/invitations`, 201,
+      () => dialog.getByRole('button', { name: 'Create trip invite', exact: true }).click())
+    created = await response.json() as Schema['CreatedInvitation']
+    expect(created.trip_id).toBe(fixture.trip_id)
+    const code = dialog.getByRole('textbox', { name: 'Invite code', exact: true })
+    await expect(code).toHaveValue(created.token)
+    await expect(dialog.getByRole('textbox', { name: 'Invite link', exact: true })).toHaveValue(new URL(`/invite/${created.token}`, page.url()).href)
+    const sharedCode = await code.inputValue()
+
+    await loginMember(memberPage)
+    await memberPage.goto('/')
+    await memberPage.getByRole('textbox', { name: 'Join with a trip invite', exact: true }).fill(sharedCode)
+    const previewResponse = await withResponse(memberPage, 'GET', `/invitations/${sharedCode}`, 200,
+      () => memberPage.getByRole('button', { name: 'View invite', exact: true }).click())
+    const preview = await previewResponse.json() as Schema['InvitationPreview']
+    expect(preview.trip_id).toBe(fixture.trip_id)
+    await expect(memberPage.getByRole('heading', { level: 1, name: preview.version.plan.title, exact: true })).toBeVisible()
+    // This fixture member has already joined; this validates opening, not a new-member acceptance.
+    await expect(memberPage.getByText('You already joined this trip.', { exact: true })).toBeVisible()
+    await memberPage.getByRole('button', { name: 'Open trip', exact: true }).click()
+    await expect(memberPage).toHaveURL(base)
+    await expect(memberPage.locator('.member-trip-view')).toBeVisible()
+    expect(paths.filter((path) => path.endsWith('/accept'))).toEqual([])
+
+    await withResponse(page, 'DELETE', `${base}/invitations/${created.id}`, 204,
+      () => dialog.getByRole('button', { name: 'Revoke this trip invite', exact: true }).click())
+    revoked = true
+    await expect(code).toBeDisabled()
+    await expect(dialog.getByText('Revoked', { exact: true })).toBeVisible()
+    expect(paths.filter((path) => path === `${base}/discussion/ai` || path === `${base}/assistant/plan` || path === '/places')).toEqual([])
+  } finally {
+    try {
+      if (created && !revoked) {
+        const cleanup = await page.request.delete(`/api${base}/invitations/${created.id}`, { headers: ownerHeaders })
+        expect([204, 404]).toContain(cleanup.status())
+      }
+    } finally {
+      await memberContext.close()
+    }
+  }
+})

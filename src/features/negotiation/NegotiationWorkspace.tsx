@@ -8,6 +8,8 @@ import { formatDate } from '../../lib/format'
 import { useProofAction } from '../../lib/use-proof-action'
 import { PlanDetail } from '../trip/PlanDetail'
 import { SharedPlanEditor } from '../shared/SharedPlanEditor'
+import { MessageRecovery } from '../chat/MessageRecovery'
+import { useMessageComposer } from '../chat/use-message-composer'
 import './NegotiationWorkspace.css'
 
 type Schema = components['schemas']
@@ -16,7 +18,7 @@ type Message = Schema['DiscussionMessage']
 type Candidate = Schema['PlaceCandidate']
 type PositionSummary = Schema['TargetPositionSummary']
 type Tab = 'discussion' | 'decisions' | 'history'
-type Run = <T>(name: string, action: () => Promise<T>, done?: (value: T) => void) => Promise<boolean>
+type Run = <T>(name: string, action: () => Promise<T>, done?: (value: T) => void, backgroundRefresh?: boolean) => Promise<boolean>
 
 type Props = {
   token: string
@@ -79,8 +81,7 @@ function NegotiationSession({ token, tripId, userId, ownerId, sharedRevision, on
   const [busy, setBusy] = useState('')
   const [refreshing, setRefreshing] = useState(false)
   const [denied, setDenied] = useState(false)
-  const [message, setMessage] = useState('')
-  const [reference, setReference] = useState('')
+  const { message, setMessage, context: reference, setContext: setReference, pending, recoveries, unexpectedFailure, submit, recover } = useMessageComposer()
   const [aiTask, setAITask] = useState<Schema['DiscussionAITask']>('summary')
   const [aiPrompt, setAIPrompt] = useState('')
   const [planInstruction, setPlanInstruction] = useState('')
@@ -184,7 +185,7 @@ function NegotiationSession({ token, tripId, userId, ownerId, sharedRevision, on
     callbacks.current.onSharedPlanChanged(shared)
   }
 
-  const run: Run = async (name, action, done) => {
+  const run: Run = async (name, action, done, backgroundRefresh = false) => {
     if (actionLock.current || denied) return false
     actionLock.current = true
     setBusy(name)
@@ -193,7 +194,8 @@ function NegotiationSession({ token, tripId, userId, ownerId, sharedRevision, on
       const result = await action()
       if (!live.current) return false
       done?.(result)
-      await refresh.current(true)
+      if (backgroundRefresh) void refresh.current(true)
+      else await refresh.current(true)
       return true
     } catch (error) {
       if (!live.current) return false
@@ -204,7 +206,8 @@ function NegotiationSession({ token, tripId, userId, ownerId, sharedRevision, on
           : failure(error))
         // Failed AI calls may already have persisted their prompt and call status.
         // Refresh the snapshot; do not replay an operation with uncertain outcome.
-        await refresh.current(true)
+        if (backgroundRefresh) void refresh.current(true)
+        else await refresh.current(true)
       }
       return false
     } finally {
@@ -215,18 +218,17 @@ function NegotiationSession({ token, tripId, userId, ownerId, sharedRevision, on
 
   async function send(event: FormEvent) {
     event.preventDefault()
-    const submitted = message
-    const content = submitted.trim()
-    if (!content) return
-    const [referenceType, ...idParts] = reference.split(':')
-    const body: Schema['CreateDiscussionMessageRequest'] = {
-      content,
-      ...(reference && ['candidate', 'proposal', 'revision'].includes(referenceType) ? { reference_type: referenceType as Schema['DiscussionReferenceType'], reference_id: idParts.join(':') } : {}),
-    }
-    const sent = await run('message', () => api.createDiscussionMessage(token, tripId, body), (created) => {
-      setMessages((current) => chronological(current, [created]))
+    if (actionLock.current || denied) return
+    await submit((content, submittedReference) => {
+      const [referenceType, ...idParts] = submittedReference.split(':')
+      const body: Schema['CreateDiscussionMessageRequest'] = {
+        content,
+        ...(submittedReference && ['candidate', 'proposal', 'revision'].includes(referenceType) ? { reference_type: referenceType as Schema['DiscussionReferenceType'], reference_id: idParts.join(':') } : {}),
+      }
+      return run('message', () => api.createDiscussionMessage(token, tripId, body), (created) => {
+        setMessages((current) => chronological(current, [created]))
+      }, true)
     })
-    if (sent) { setMessage((current) => current === submitted ? '' : current); setReference('') }
   }
 
   async function askAI() {
@@ -248,6 +250,7 @@ function NegotiationSession({ token, tripId, userId, ownerId, sharedRevision, on
   const memberName = (id: string) => id === userId ? t('你') : id === ownerId ? `${t('发起人')} · ${id}` : id
   const disabled = Boolean(busy) || denied
   const currentRevision = snapshot?.current_revision ?? sharedRevision
+  const referencedRevision = reference.startsWith('revision:') ? reference.slice('revision:'.length) : ''
   const visibleProposals = snapshot?.proposals.filter((proposal) => proposal.status !== 'awaiting_confirmation' || proposal.author_id === userId) ?? []
   const tabLabels: Array<[Tab, string]> = [['discussion', '讨论'], ['decisions', '协商决策'], ['history', '版本历史']]
 
@@ -281,10 +284,12 @@ function NegotiationSession({ token, tripId, userId, ownerId, sharedRevision, on
               <p>{item.content}</p>
               {item.reference_type && <small>{t('引用')}：{t(item.reference_type === 'candidate' ? '候选地点' : item.reference_type === 'proposal' ? '计划建议' : '修订')} {item.reference_id}</small>}
             </li>)}
+            {pending !== null && <li className="negotiation-message" aria-label={t('待确认的消息')}><div className="negotiation-item-meta"><strong>{t('你')}</strong><span role="status">{t('发送中…')}</span></div><p>{pending}</p></li>}
           </ol>
           <form className="negotiation-form" onSubmit={(event) => void send(event)}>
+            <MessageRecovery messages={recoveries} occupied={message.length > 0} unexpectedFailure={unexpectedFailure} onRecover={recover} />
             <label>{t('发送给成员的消息')}<textarea value={message} maxLength={4000} rows={3} onChange={(event) => setMessage(event.target.value)} required /></label>
-            <label>{t('引用对象')}<select value={reference} onChange={(event) => setReference(event.target.value)}><option value="">{t('无引用')}</option><option value={`revision:${currentRevision}`}>{t('当前修订')} {currentRevision}</option>{snapshot.candidates.map((candidate) => <option key={`candidate:${candidate.id}`} value={`candidate:${candidate.id}`}>{t('候选地点')} · {candidate.name}</option>)}{visibleProposals.filter((proposal) => proposal.status !== 'awaiting_confirmation').map((proposal) => <option key={`proposal:${proposal.id}`} value={`proposal:${proposal.id}`}>{t('计划建议')} · {proposal.plan.title}</option>)}</select></label>
+            <label>{t('引用对象')}<select value={reference} onChange={(event) => setReference(event.target.value)}><option value="">{t('无引用')}</option><option value={`revision:${currentRevision}`}>{t('当前修订')} {currentRevision}</option>{referencedRevision && referencedRevision !== String(currentRevision) && <option value={reference}>{t('修订')} {referencedRevision}</option>}{snapshot.candidates.map((candidate) => <option key={`candidate:${candidate.id}`} value={`candidate:${candidate.id}`}>{t('候选地点')} · {candidate.name}</option>)}{visibleProposals.filter((proposal) => proposal.status !== 'awaiting_confirmation').map((proposal) => <option key={`proposal:${proposal.id}`} value={`proposal:${proposal.id}`}>{t('计划建议')} · {proposal.plan.title}</option>)}</select></label>
             <div className="negotiation-actions"><button className="button-primary" type="submit" disabled={disabled || !message.trim()}>{busy === 'message' ? t('发送中…') : t('发送给成员')}</button></div>
           </form>
           <section className="negotiation-section" aria-labelledby={`${tabsId}-ai`}>
