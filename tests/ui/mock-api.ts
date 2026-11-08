@@ -166,6 +166,17 @@ export class MockApi {
     }
     const segments = path.split('/').filter(Boolean)
     const trip = this.trips.get(segments[1])
+    if (trip && method === 'GET' && segments[2] === 'negotiation' && segments.length === 3) {
+      const shared = this.shared.get(trip.id)
+      if (!shared) { await route.fulfill({ status: 409, json: { error: 'plan_not_published' } }); return }
+      const memberIds = [...new Set([trip.owner_id, testUser.id])]
+      await route.fulfill({ json: {
+        trip_id: trip.id, cursor: 1, current_revision: shared.revision, current_plan: shared.plan,
+        plan_blocked: false, problems: [], members: memberIds.map((user_id) => ({ user_id, is_self: user_id === testUser.id })),
+        messages: [], ai_calls: [], requirements: [], candidates: [], proposals: [], positions: [], position_summaries: [],
+      } })
+      return
+    }
     if (trip && method === 'GET' && segments.length === 2) {
       await route.fulfill({ json: trip })
       return

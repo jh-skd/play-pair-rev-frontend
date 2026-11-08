@@ -18,6 +18,9 @@ export function PlanDetail({
   canPublish,
   onConfirm,
   onPublish,
+  reviewed = false,
+  onReview,
+  changedActivityIndices = [],
 }: {
   draft: PlanDraft
   /** Shared current plan (M2) rather than the immutable V1 snapshot. */
@@ -31,6 +34,9 @@ export function PlanDetail({
   canPublish: boolean
   onConfirm: (ids: string[]) => void
   onPublish: () => void
+  reviewed?: boolean
+  onReview?: (checked: boolean) => void
+  changedActivityIndices?: number[]
 }) {
   const assumptionIds = draft.assumptions?.map((item) => item.id) ?? []
   const additionalUnresolved = draft.unresolved.filter((item) => !problems.includes(item))
@@ -49,7 +55,7 @@ export function PlanDetail({
     <div className="plan-detail">
       {problems.length > 0 && (
         <section className="plan-section problems-section">
-          <div className="plan-section-title"><span className="section-symbol danger"><TriangleAlert size={16} /></span><div><h3>{t("还需要补充")}</h3><p>{t("这些事项处理后才能发布 V1。")}</p></div></div>
+          <div className="plan-section-title"><span className="section-symbol danger"><TriangleAlert size={16} /></span><div><h3>{t("还需要补充")}</h3><p>{t('这些事项处理后才能发布计划。')}</p></div></div>
           <ul className="problem-list">{problems.map((problem, index) => <li key={`${index}-${problem}`}>{problem}</li>)}</ul>
         </section>
       )}
@@ -58,7 +64,7 @@ export function PlanDetail({
         {(draft.activities?.length ?? 0) > 0 ? (
           <div className="activity-list">
             {draft.activities?.map((activity, index) => (
-              <article className="activity-row" key={`${activity.start}-${index}`}>
+              <article className={`activity-row${changedActivityIndices.includes(index) ? ' activity-changed' : ''}`} data-activity-index={index} data-changed={changedActivityIndices.includes(index) || undefined} key={`${activity.start}-${index}`}>
                 <div className="activity-time"><strong>{formatClock(activity.start, draft.timezone)}–{formatClock(activity.end, draft.timezone)}</strong><span>{formatActivityDateRange(activity.start, activity.end, draft.timezone)}</span></div>
                 <span className="activity-stem" />
                 <div className="activity-info"><h4>{activity.location}</h4><p>{activity.description}</p><small>{activity.transport}</small></div>
@@ -83,7 +89,7 @@ export function PlanDetail({
 
       {(draft.assumptions?.length ?? 0) > 0 && (
         <section className="plan-section assumptions-section">
-          <div className="plan-section-title"><span className="section-symbol amber"><CircleHelp size={16} /></span><div><h3>{t(preview ? '此版本中的假设' : '需要你确认的假设')}</h3><p>{preview ? t('假设确认状态按此版本记录显示。') : readOnly ? current ? t('已全部确认') : t('已随 V1 发布') : t('确认后才能发布计划')}</p></div></div>
+          <div className="plan-section-title"><span className="section-symbol amber"><CircleHelp size={16} /></span><div><h3>{t(preview ? '此版本中的假设' : '需要你确认的假设')}</h3><p>{preview ? t('假设确认状态按此版本记录显示。') : readOnly ? current ? t('已全部确认') : t('已随初步方案发布') : t('确认后才能发布计划')}</p></div></div>
           <div className="assumptions-list">{draft.assumptions?.map((item) => (
             <label className={`assumption-row ${confirmed.has(item.id) || (readOnly && !preview) ? 'checked' : ''}`} key={item.id}>
               <input type="checkbox" checked={(readOnly && !preview) || confirmed.has(item.id)} disabled={readOnly || busy} onChange={() => toggleAssumption(item.id)} />
@@ -110,9 +116,10 @@ export function PlanDetail({
         </details>
       )}
 
+      {!readOnly && onReview && <label className="plan-review"><input type="checkbox" checked={reviewed} disabled={busy} onChange={(event) => onReview(event.target.checked)} /><span><strong>{t('所有信息确认无误')}</strong><small>{t('已核对日期、人数、地点、预算与待核实信息。方案更新后，请重新确认。')}</small></span></label>}
       <div className="publish-row">
-        <div className="publish-copy">{preview ? <><FileText size={16} aria-hidden="true" /><span>{t('建议或历史预览，不会修改当前计划。')}</span></> : readOnly ? <><CheckCircle2 size={16} /><span>{current ? t("这是大家共同编辑的当前计划。") : t("这是已发布的只读 V1。")}</span></> : problems.length ? <><TriangleAlert size={16} /><span>{t("完成上方事项后可发布。")}</span></> : !allConfirmed(assumptionIds, confirmed) ? <><CircleHelp size={16} /><span>{t("确认全部假设后可发布。")}</span></> : <><CheckCircle2 size={16} /><span>{t("计划可以发布为 V1。")}</span></>}</div>
-        {!readOnly && <button className="button-primary" disabled={!canPublish || busy} onClick={onPublish}>{busy ? t('保存中…') : t('发布 V1')} <ArrowRight size={16} /></button>}
+        <div className="publish-copy">{preview ? <><FileText size={16} aria-hidden="true" /><span>{t('建议或历史预览，不会修改当前计划。')}</span></> : readOnly ? <><CheckCircle2 size={16} /><span>{current ? t('这是大家共同编辑的当前计划。') : t('这是发布时的初步方案。')}</span></> : problems.length ? <><TriangleAlert size={16} /><span>{t('完成上方事项后可发布。')}</span></> : !allConfirmed(assumptionIds, confirmed) ? <><CircleHelp size={16} /><span>{t('确认全部假设后可发布。')}</span></> : <><CheckCircle2 size={16} /><span>{t('核对全部信息后，即可发布初步方案。')}</span></>}</div>
+        {!readOnly && <button className="button-primary" disabled={!canPublish || busy || (Boolean(onReview) && !reviewed)} onClick={onPublish}>{busy ? t('保存中…') : t('发布初步方案')} <ArrowRight size={16} /></button>}
       </div>
     </div>
   )

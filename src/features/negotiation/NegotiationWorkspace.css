@@ -43,6 +43,14 @@
 .negotiation-status { margin:9px 0; color:#536f49; font-size:12px; }
 .negotiation-problems { margin:10px 0; padding-left:19px; color:#854131; font-size:13px; line-height:1.7; }
 .negotiation-positions { margin-top:12px; padding-top:10px; border-top:1px solid var(--line); }
+.negotiation-preferences { margin:14px 0; padding:14px 16px; border-radius:12px; background:#f0f5e9; }
+.negotiation-preferences > p { margin:0 0 10px; color:#405a39; font-size:14px; font-weight:600; }
+.negotiation-preferences > div { display:flex; flex-wrap:wrap; gap:8px; }
+.negotiation-preference { min-height:40px; padding:8px 12px; border:1px solid #cfdec3; border-radius:20px; color:#426437; background:#fffefa; font:inherit; font-size:13px; cursor:pointer; }
+.negotiation-preference:disabled { cursor:default; opacity:.6; }
+.negotiation-preferences > small { display:block; margin-top:9px; color:var(--muted); font-size:12px; line-height:1.6; }
+.negotiation-card .plan-change-preview { margin:14px 0; }
+.negotiation-confirm .plan-change-preview { background:#fffefa; }
 .negotiation-positions button[aria-pressed=true] { border-color:#789c68; color:#31583b; background:#eaf3e5; }
 .negotiation-position-summary { display:grid; gap:8px; margin:13px 0; font-size:12px; line-height:1.6; }
 .negotiation-position-summary dt { color:#586e50; font-weight:650; }
@@ -62,4 +70,5 @@
 .negotiation-comparison dl > div { padding:9px 0; border-top:1px solid var(--line); }
 .negotiation-comparison dt { font-size:12px; font-weight:650; overflow-wrap:anywhere; }
 .negotiation-comparison dd { margin:5px 0 0; font-size:13px; line-height:1.6; overflow-wrap:anywhere; white-space:pre-wrap; }
+@media (hover:hover) and (pointer:fine) { .negotiation-preference:hover:not(:disabled) { border-color:#8ca67c; background:#e9f2e2; } }
 @media (max-width:700px) { .negotiation-heading { flex-direction:column; }.negotiation-grid { grid-template-columns:1fr; }.negotiation-card { padding:12px; }.negotiation-form input:not([type=checkbox]):not([type=radio]), .negotiation-form textarea, .negotiation-form select { font-size:16px; }.negotiation-tabs > button { flex:1; padding:0 8px; }.negotiation-workspace .button-primary, .negotiation-workspace .button-secondary { white-space:normal; text-align:center; height:auto; padding-top:9px; padding-bottom:9px; } }

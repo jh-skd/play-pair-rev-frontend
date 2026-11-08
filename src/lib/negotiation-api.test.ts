@@ -45,7 +45,9 @@ describe('M3 negotiation API contract', () => {
   })
 
   it('sends M3 requirement, candidate, stance, proposal, history and revert payloads', async () => {
-    const mock = transport(Array.from({ length: 11 }, (_, index) => new Response(index === 0 || index === 7 ? JSON.stringify({}) : null, { status: index === 0 || index === 7 ? 200 : 204 })))
+    const mock = transport(Array.from({ length: 11 }, (_, index) => index === 8
+      ? new Response(JSON.stringify({ trip_id: 'trip-1', revision: 9 }))
+      : new Response(index === 0 || index === 7 ? JSON.stringify({}) : null, { status: index === 0 || index === 7 ? 200 : 204 })))
     const client = new ApiClient(mock.fetcher, '/api')
     await client.createRequirement('token', 'trip-1', { strength: 'hard', text: 'Arrive before lunch.', constraint: { kind: 'latest_date', value: '2026-11-08' } })
     await client.withdrawRequirement('token', 'trip-1', 'requirement/1')
@@ -58,7 +60,7 @@ describe('M3 negotiation API contract', () => {
     await client.applyPlanProposal('token', 'trip-1', 'proposal-1', 8)
     await client.getSharedPlanHistory('token', 'trip-1', 10, 5)
     await client.compareSharedPlan('token', 'trip-1', 5, 8)
-    const revertMock = transport([new Response(JSON.stringify({}), { status: 200 })])
+    const revertMock = transport([new Response(JSON.stringify({ trip_id: 'trip-1', revision: 9 }), { status: 200 })])
     await new ApiClient(revertMock.fetcher, '/api').revertSharedPlan('token', 'trip-1', 8, 5)
 
     expect(mock.calls.map(({ url }) => url)).toEqual([

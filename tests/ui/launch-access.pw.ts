@@ -208,7 +208,8 @@ test('AI discussion satisfies a challenge and preserves revision/message payload
   await page.getByRole('textbox', { name: '继续讨论群聊' }).fill('安排轻松一点')
   await page.getByRole('button', { name: '发送消息' }).click()
   await expect(page.getByRole('textbox', { name: '继续讨论群聊' })).toHaveValue('')
-  expect(launch.count('POST', '/trips/trip-a/messages')).toBe(2)
+  await expect.poll(() => launch.count('POST', '/trips/trip-a/messages')).toBe(2)
+  await expect(page.getByRole('article', { name: '待确认的消息' })).toHaveCount(0)
 })
 
 for (const error of [{ code: 'pow_invalid', status: 400, text: /校验.*失效|校验.*失败|校验.*无效/ }, { code: 'quota_exceeded', status: 429, text: /额度/ }, { code: 'ai_disabled', status: 503, text: /暂停|关闭/ }]) {
@@ -258,8 +259,9 @@ test('expired challenges are refreshed before a proof is submitted', async ({ pa
   await page.getByRole('textbox', { name: '继续讨论群聊' }).fill('刷新校验')
   await page.getByRole('button', { name: '发送消息' }).click()
   await expect(page.getByRole('textbox', { name: '继续讨论群聊' })).toHaveValue('')
-  expect(launch.count('POST', '/pow/challenges')).toBe(2)
-  expect(launch.count('POST', '/trips/trip-a/messages')).toBe(2)
+  await expect.poll(() => launch.count('POST', '/pow/challenges')).toBe(2)
+  await expect.poll(() => launch.count('POST', '/trips/trip-a/messages')).toBe(2)
+  await expect(page.getByRole('article', { name: '待确认的消息' })).toHaveCount(0)
 })
 
 for (const width of [1440, 390, 320]) {

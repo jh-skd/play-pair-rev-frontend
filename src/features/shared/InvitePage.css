@@ -1,0 +1,11 @@
+.invite-page .invite-copy { color:#63725b; }
+.invite-preview-note { margin:10px 0 0; color:#5d754f; font-size:12px; line-height:1.6; }
+.invite-preview-link { display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; min-height:44px; text-decoration:none; }
+.invite-page .invite-actions .button-primary { min-height:44px; }
+.invite-plan { scroll-margin-top:20px; }
+.invite-page :focus-visible { outline:3px solid #9db889; outline-offset:3px; }
+@media (max-width:400px) {
+  .invite-page .invite-actions { width:100%; align-items:stretch; }
+  .invite-page .invite-actions .button-primary, .invite-preview-link { width:100%; }
+  .invite-page .invite-state { width:100%; }
+}

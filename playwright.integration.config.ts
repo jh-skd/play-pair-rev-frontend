@@ -6,7 +6,7 @@ if (!fixturePath || !existsSync(fixturePath)) {
   throw new Error('Set PLAYPAIR_INTEGRATION_FIXTURE to an existing isolated test fixture JSON file. This suite requires a real local backend; it never mocks /api.')
 }
 
-const origin = 'http://127.0.0.1:5193'
+const origin = 'http://127.0.0.1:5194'
 
 export default defineConfig({
   testDir: './tests/integration',
@@ -38,7 +38,7 @@ export default defineConfig({
     },
   }],
   webServer: {
-    command: 'node ./node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5193 --strictPort',
+    command: 'node ./node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5194 --strictPort',
     url: origin,
     timeout: 60_000,
     reuseExistingServer: false,
