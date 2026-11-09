@@ -7,6 +7,10 @@ if (!fixturePath || !existsSync(fixturePath)) {
 }
 
 const origin = 'http://127.0.0.1:5194'
+const backendOrigin = process.env.PLAYPAIR_INTEGRATION_BACKEND_URL ?? 'http://127.0.0.1:18080'
+if (!['http://127.0.0.1:18080', 'http://127.0.0.1:18082'].includes(backendOrigin)) {
+  throw new Error('Integration tests only accept the dedicated local backend ports 18080 or 18082.')
+}
 
 export default defineConfig({
   testDir: './tests/integration',
@@ -42,6 +46,6 @@ export default defineConfig({
     url: origin,
     timeout: 60_000,
     reuseExistingServer: false,
-    env: { VITE_API_BASE_URL: '/api', BACKEND_URL: 'http://127.0.0.1:18080' },
+    env: { VITE_API_BASE_URL: '/api', BACKEND_URL: backendOrigin },
   },
 })

@@ -24,14 +24,15 @@ import {
   UserPlus,
   X,
 } from 'lucide-react'
-import type { PlanDraft, PlanningState, SharedPlan, Trip, User } from './domain'
-import { ApiError, api, getAssumptionIds } from './lib/api'
+import type { PlanDraft, PlanTodo, PlanningState, SharedPlan, Trip, User } from './domain'
+import { ApiError, api } from './lib/api'
 import { platform } from './platform/runtime'
 import { saveTextFile } from './platform/save-file'
 import { AdminConsole } from './features/admin/AdminConsole'
 import { SettingsView } from './features/settings/SettingsView'
 import { TripTools } from './features/trip/TripTools'
 import { PlanDetail } from './features/trip/PlanDetail'
+import { todoStatus } from './features/shared/plan-todos'
 import { WorkbenchResizer } from './features/trip/WorkbenchResizer'
 import { useWorkbenchWidth } from './features/trip/workbench-width'
 import { InviteDialog, type InviteRecord } from './features/shared/InviteDialog'
@@ -448,12 +449,12 @@ function App() {
     }
   }
 
-  async function confirmAssumptions(ids: string[]) {
+  async function confirmTodos(ids: string[]) {
     if (!token || !selectedTrip || !planning || selectedTrip.id !== activeId || planningTripId !== activeId || planningBusy) return
     setBusyPlanningContext(planningContext)
     setPlanningError('')
     try {
-      const state = await api.confirmAssumptions(token, selectedTrip.id, { revision: planning.revision, assumption_ids: ids })
+      const state = await api.confirmTodos(token, selectedTrip.id, { revision: planning.revision, todo_ids: ids })
       if (!isCurrentPlanningContext()) return
       setPlanning(state)
       setPlanningTripId(selectedTrip.id)
@@ -498,7 +499,7 @@ function App() {
       } else if (error instanceof ApiError && error.status === 422) {
         await refreshPlanning()
         if (!isCurrentPlanningContext()) return
-        setPlanningError(t('计划还未达到发布条件。请检查下方未解决事项和假设。'))
+        setPlanningError(t('计划还未达到发布条件。请检查发布前待办和计划信息。'))
         setPlanningErrorTripId(selectedTrip.id)
       } else {
         setPlanningError(errorText(error))
@@ -515,7 +516,7 @@ function App() {
     const tripId = selectedTrip.id
     setSharedBusy(true)
     try {
-      const saved = await api.saveSharedPlan(token, tripId, { revision, plan, confirmed_assumptions: confirmed })
+      const saved = await api.saveSharedPlan(token, tripId, { revision, plan, confirmed_todos: confirmed })
       if (!isCurrentPlanningContext()) return { ok: false }
       setShared(saved)
       setSelectedTrip((trip) => trip?.id === tripId ? { ...trip, revision: saved.revision } : trip)
@@ -529,8 +530,8 @@ function App() {
           const latest = await api.getSharedPlan(token, tripId)
           if (!isCurrentPlanningContext()) return { ok: false }
           setShared(latest)
-          // A newer revision makes the editor show the conflict; otherwise an assumption was unconfirmed.
-          return { ok: false, message: latest.revision === revision ? '保存没有成功：还有假设没有确认。请刷新后再试。' : '' }
+          // A newer revision makes the editor show the conflict; otherwise a required task still needs attention.
+          return { ok: false, message: latest.revision === revision ? '保存没有成功：还有发布前待办未处理。请刷新后再试。' : '' }
         } catch (cause) {
           if (expireIfUnauthorized(cause)) return { ok: false }
           return { ok: false, message: '计划刚刚被其他成员修改，但暂时无法载入最新版本。你的修改还在，请稍后再试。' }
@@ -729,7 +730,7 @@ function App() {
                   error={routeError}
                   onRefresh={() => void refreshPlanning()}
                   onSend={sendMessage}
-                  onConfirm={(ids) => void confirmAssumptions(ids)}
+                  onConfirm={(ids) => void confirmTodos(ids)}
                   onPublish={() => void publishPlan()}
                   onToast={setToast}
                   aiDisabled={aiDisabled}
@@ -1029,12 +1030,10 @@ function TripView({
   const workbenchStyle = { '--workbench': `${workbenchWidth}px` } as CSSProperties
 
   const draft = shared?.plan ?? planning?.published?.plan ?? planning?.draft ?? null
-  const assumptionIds = getAssumptionIds(planning?.draft ?? null)
-  const confirmed = new Set(planning?.confirmed_assumptions ?? [])
-  const allAssumptionsConfirmed = assumptionIds.every((id) => confirmed.has(id))
+  const confirmed = new Set(shared?.confirmed_todos ?? planning?.published?.confirmed_todos ?? planning?.confirmed_todos ?? [])
   const problems = planning?.draft ? planning.problems : []
   const reviewed = reviewedRevision !== null && reviewedRevision === planning?.revision
-  const canPublish = Boolean(planning?.draft && problems.length === 0 && allAssumptionsConfirmed && reviewed && !planning.published && !loading)
+  const canPublish = Boolean(planning?.can_publish && reviewed && !loading)
   const context = useTripContext(token, trip?.id, Boolean(shared) && tab !== 'negotiation', onUnauthorized)
   const verifiedPlaces = useMemo(() => context.snapshot?.candidates.filter((candidate) => candidate.status === 'resolved' && candidate.place).map((candidate) => candidate.place!) ?? [], [context.snapshot])
 
@@ -1071,7 +1070,7 @@ function TripView({
   async function exportPlan() {
     const plan = shared?.plan ?? planning?.published?.plan
     if (!plan) return
-    const content = renderPlanMarkdown(plan)
+    const content = renderPlanMarkdown(plan, shared?.confirmed_todos ?? planning?.published?.confirmed_todos ?? [])
     const safeTitle = (plan.title || t('Play Pair-出行计划')).replace(/[\\/:*?"<>|]/g, '-').slice(0, 60)
     try {
       const saved = await saveTextFile(`${safeTitle}.md`, content)
@@ -1124,7 +1123,7 @@ function TripView({
           </div>
         </div>
         <WorkbenchResizer width={workbenchWidth} onResize={setWorkbenchWidth} />
-        <TripTools key={`${trip.id}:${token}`} token={token} tripId={trip.id} draft={shared.plan} published problems={[]} verifiedPlaces={verifiedPlaces} mapRequest={mapRequest} onUnauthorized={onUnauthorized} onOpenPlan={() => { setTab('plan'); requestAnimationFrame(() => { memberScrollRef.current?.scrollTo({ top: 0 }); memberScrollRef.current?.focus() }) }} onSuggestPlace={() => undefined} />
+        <TripTools key={`${trip.id}:${token}`} token={token} tripId={trip.id} draft={shared.plan} published problems={[]} confirmed={shared.confirmed_todos} verifiedPlaces={verifiedPlaces} mapRequest={mapRequest} onUnauthorized={onUnauthorized} onOpenPlan={() => { setTab('plan'); requestAnimationFrame(() => { memberScrollRef.current?.scrollTo({ top: 0 }); memberScrollRef.current?.focus() }) }} onSuggestPlace={() => undefined} />
       </section>
     )
   }
@@ -1145,7 +1144,7 @@ function TripView({
           {shared && <TripMembers members={context.snapshot?.members} ownerId={trip.owner_id} failed={context.failed} />}
           {error && <div className="inline-error" role="alert"><TriangleAlert size={17} /><span>{t(error)}</span><button className="inline-retry" onClick={onRefresh}>{t("刷新状态")}</button></div>}
           <PlanConversation planning={planning} draft={draft} pending={pending} loading={pending !== null && loading && !solving} selfInitial={selfInitial} onOpenPlan={openPlan} onOpenMap={openMap} />
-          {aiDisabled && !planning.published && <p className="proof-progress" role="status">{t("AI 讨论已暂停。你仍可查看计划和确认假设；恢复后可再次发送。")}</p>}
+          {aiDisabled && !planning.published && <p className="proof-progress" role="status">{t("AI 讨论已暂停。你仍可查看计划和确认建议；恢复后可再次发送。")}</p>}
           {solving && <div className="proof-progress" role="status"><span className="loader" />{t("安全校验进行中，页面仍可操作。")}<button type="button" className="quiet-link" onClick={onCancelProof}>{t("取消校验")}</button></div>}
           {planning.published && <div className="published-banner"><CheckCircle2 size={17} /><span>{t('初步方案已发布。接下来，邀请朋友一起完善。')}</span><div className="published-actions"><button type="button" className="banner-link" onClick={() => openPlan()}>{t("查看计划")}</button>{exportButton}</div></div>}
           {!planning.published && (
@@ -1179,8 +1178,13 @@ function TripView({
                 confirmed={confirmed}
                 readOnly={Boolean(planning.published)}
                 busy={loading}
-                canPublish={canPublish}
+                canPublish={Boolean(planning.can_publish && !loading)}
                 reviewed={reviewed}
+                onDiscussTodo={(todo: PlanTodo) => {
+                  setTab('discussion')
+                  setMessage((current) => [current.trim(), t('关于这项待办') + '「' + todo.title + '」：'].filter(Boolean).join('\n'))
+                  requestAnimationFrame(() => document.getElementById('message')?.focus())
+                }}
                 onReview={(checked) => setReviewedRevision(checked ? planning.revision : null)}
                 onConfirm={onConfirm}
                 onPublish={() => { if (canPublish) onPublish() }}
@@ -1192,13 +1196,13 @@ function TripView({
         {tab === 'negotiation' && <section className="chat-pane negotiation-pane" aria-label={t('协商工作区')}><header className="chat-head"><button type="button" className="back-link" onClick={closePlan}><ArrowLeft size={15} aria-hidden="true" />{t('返回聊天')}</button><div className="chat-head-copy"><strong>{t('协商工作区')}</strong></div><button type="button" className="quiet-link" onClick={openPlan}>{t('查看当前计划')}</button></header><div className="plan-scroll">{negotiation}</div></section>}
       </div>
       <WorkbenchResizer width={workbenchWidth} onResize={setWorkbenchWidth} />
-      <TripTools key={`${trip.id}:${token}`} token={token} tripId={trip.id} draft={draft} published={Boolean(planning.published)} problems={problems} verifiedPlaces={verifiedPlaces} mapRequest={mapRequest} onUnauthorized={onUnauthorized} onOpenPlan={() => openPlan()} onSuggestPlace={suggestPlace} />
+      <TripTools key={`${trip.id}:${token}`} token={token} tripId={trip.id} draft={draft} published={Boolean(planning.published)} problems={problems} confirmed={[...confirmed]} verifiedPlaces={verifiedPlaces} mapRequest={mapRequest} onUnauthorized={onUnauthorized} onOpenPlan={() => openPlan()} onSuggestPlace={suggestPlace} />
       {inviting && <InviteDialog published={Boolean(planning.published)} invitations={invitations} onOpenPlan={() => { setInviting(false); openPlan() }} onCreate={onCreateInvitation} onRevoke={onRevokeInvitation} onClose={() => setInviting(false)} onToast={onToast} />}
     </section>
   )
 }
 
-function renderPlanMarkdown(plan: PlanDraft) {
+function renderPlanMarkdown(plan: PlanDraft, confirmed: string[]) {
   const locale = getStoredLocale()
   const separator = locale === 'en' ? ' to ' : t(' 至 ')
   const listSeparator = locale === 'en' ? ', ' : '、'
@@ -1219,7 +1223,7 @@ function renderPlanMarkdown(plan: PlanDraft) {
     lines.push('')
   }
   if (plan.requirements?.length) lines.push(t('## 已记录的需要'), '', ...plan.requirements.map((item) => `- ${item}`), '')
-  if (plan.unresolved?.length) lines.push(t('## 尚未确定'), '', ...plan.unresolved.map((item) => `- ${item}`), '')
+  if (plan.todos?.length) lines.push(t('## 规划待办'), '', ...plan.todos.map((item) => `- ${item.title}${item.description ? colon + item.description : ''} (${t(todoStatus(item, new Set(confirmed)) === 'cancelled' ? '已取消' : todoStatus(item, new Set(confirmed)) === 'resolved' ? '已处理' : item.blocks_publish ? '发布前处理' : '可稍后完善')})`), '')
   if (plan.facts?.length) lines.push(t('## 依据与待核实信息'), '', ...plan.facts.map((fact) => `- ${fact.claim}${fact.pending ? locale === 'en' ? ` (${t('待核实')}: ${fact.note || t('出发前复核')})` : `（待核实：${fact.note || t('出发前复核')}）` : ''}`), '')
   return lines.join('\n')
 }

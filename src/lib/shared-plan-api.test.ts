@@ -4,16 +4,16 @@ import { ApiClient } from './api'
 
 const plan: PlanDraft = {
   title: '一起逛杭州', timezone: 'Asia/Shanghai', start_date: '2026-11-07', end_date: '2026-11-07', participants: 3,
-  destinations: ['杭州'], requirements: ['节奏轻松'], unresolved: [],
+  destinations: ['杭州'], requirements: ['节奏轻松'],
   constraints: { earliest_date: '', latest_date: '', max_budget_minor: null, required_destinations: [] },
   activities: [{ start: '2026-11-07T01:00:00Z', end: '2026-11-07T02:00:00Z', location: '西湖', description: '沿湖散步', transport: '步行' }],
   budget: { currency: 'CNY', total_minor: 10000, items: [{ label: '餐饮', amount_minor: 10000 }] },
-  lodging_needed: false, lodging: [], assumptions: [], facts: [], sources: [],
+  lodging_needed: false, lodging: [], todos: [], facts: [], sources: [],
 }
 
-const saved: SharedPlan = { trip_id: 'trip/one', revision: 6, plan, confirmed_assumptions: [], editor_id: 'member', updated_at: '2026-11-06T00:00:00Z' }
+const saved: SharedPlan = { trip_id: 'trip/one', revision: 6, plan, confirmed_todos: [], editor_id: 'member', updated_at: '2026-11-06T00:00:00Z' }
 const operations = [
-  { name: 'save', path: '/api/trips/trip%2Fone/shared-plan', method: 'PUT', body: { revision: 5, plan, confirmed_assumptions: [] }, run: (client: ApiClient) => client.saveSharedPlan('token', 'trip/one', { revision: 5, plan, confirmed_assumptions: [] }) },
+  { name: 'save', path: '/api/trips/trip%2Fone/shared-plan', method: 'PUT', body: { revision: 5, plan, confirmed_todos: [] }, run: (client: ApiClient) => client.saveSharedPlan('token', 'trip/one', { revision: 5, plan, confirmed_todos: [] }) },
   { name: 'apply', path: '/api/trips/trip%2Fone/plan-proposals/proposal%2Fone/apply', method: 'POST', body: { revision: 5 }, run: (client: ApiClient) => client.applyPlanProposal('token', 'trip/one', 'proposal/one', 5) },
   { name: 'restore', path: '/api/trips/trip%2Fone/shared-plan/revert', method: 'POST', body: { revision: 5, target_revision: 2 }, run: (client: ApiClient) => client.revertSharedPlan('token', 'trip/one', 5, 2) },
 ]

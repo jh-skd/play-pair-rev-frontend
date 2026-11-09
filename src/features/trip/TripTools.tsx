@@ -5,6 +5,7 @@ import type { components } from '../../api/openapi'
 import type { PlanDraft } from '../../domain'
 import { getStoredLocale, translate as t } from '../../i18n'
 import { TripMap } from './TripMap'
+import { pendingTodos } from '../shared/plan-todos'
 import './TripTools.css'
 
 type Panel = 'map' | 'places' | 'itinerary'
@@ -56,12 +57,13 @@ function transportColor(value: string) {
   return '#81a16c'
 }
 
-export function TripTools({ token, tripId, draft, published, problems, verifiedPlaces, mapRequest = 0, onOpenPlan, onSuggestPlace, onUnauthorized }: {
+export function TripTools({ token, tripId, draft, published, problems, confirmed = [], verifiedPlaces, mapRequest = 0, onOpenPlan, onSuggestPlace, onUnauthorized }: {
   token: string
   tripId: string
   draft: PlanDraft | null
   published: boolean
   problems: string[]
+  confirmed?: string[]
   verifiedPlaces?: components['schemas']['Place'][]
   mapRequest?: number
   onOpenPlan: () => void
@@ -72,6 +74,7 @@ export function TripTools({ token, tripId, draft, published, problems, verifiedP
   const panel = selection.request === mapRequest ? selection.panel : 'map'
   const [preview, setPreview] = useState(false)
   const stops = stopsFromDraft(draft)
+  const pending = pendingTodos(draft?.todos ?? [], new Set(confirmed))
   const dates = [...new Set(stops.map((stop) => stop.date))]
 
   return <aside className="trip-tools" aria-label={t("出行规划工具")}>
@@ -86,7 +89,7 @@ export function TripTools({ token, tripId, draft, published, problems, verifiedP
       </div>
       {panel === 'places' && <>
         <div className="trip-place-group"><h3>{published ? t('已发布安排') : t('草稿安排')} <span>{stops.length}</span></h3>{stops.length ? stops.map((stop, index) => <div className="trip-place-item" key={`${index}-${stop.name}`}><span>{String(index + 1).padStart(2, '0')}</span><div><strong>{stop.name}</strong><small>{stop.date} · {stop.time}</small></div></div>) : <p>{t('还没有确定的地点安排。')}</p>}</div>
-        <div className="trip-place-group pending"><h3>{t('待确认事项')} <span>{draft?.unresolved.length ?? 0}</span></h3>{draft?.unresolved.length ? draft.unresolved.map((item, index) => <p key={`${index}-${item}`}>{item}</p>) : <p>{t('暂无待确认事项。')}</p>}</div>
+        <div className="trip-place-group pending"><h3>{t('待确认事项')} <span>{pending.length}</span></h3>{pending.length ? pending.map((item) => <p key={item.id}>{item.title} · {t(item.blocks_publish ? '发布前处理' : '可稍后完善')}</p>) : <p>{t('暂无待确认事项。')}</p>}</div>
         {problems.length > 0 && <button className="trip-tools-action" type="button" onClick={onOpenPlan}>{getStoredLocale() === 'en' ? `Review ${problems.length} items to resolve ` : `查看需要处理的 ${problems.length} 项 `}<ArrowRight size={15} /></button>}
       </>}
       {panel === 'itinerary' && <>
@@ -96,7 +99,7 @@ export function TripTools({ token, tripId, draft, published, problems, verifiedP
         {stops.length === 0 && <p className="trip-tools-empty">{t("计划中的地点会在这里按天呈现。")}</p>}
       </>}
     </div>
-    {draft && <button className="trip-tools-action trip-tools-plan-link" type="button" onClick={onOpenPlan}>{published ? t('查看已发布计划') : t('查看完整计划与假设')} <ArrowRight size={15} /></button>}
+    {draft && <button className="trip-tools-action trip-tools-plan-link" type="button" onClick={onOpenPlan}>{published ? t('查看已发布计划') : t('查看完整计划与待办')} <ArrowRight size={15} /></button>}
     {preview && stops.length >= 2 && draft && <JourneyPreview title={draft.title} stops={stops} onClose={() => setPreview(false)} />}
   </aside>
 }

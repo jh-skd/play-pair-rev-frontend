@@ -7,7 +7,6 @@ function plan(): PlanDraft {
     title: '杭州两日出行', timezone: 'Asia/Shanghai', start_date: '2026-10-24', end_date: '2026-10-25', participants: 2,
     destinations: ['杭州'], requirements: ['节奏轻松'],
     constraints: { earliest_date: '2026-10-24', latest_date: '2026-10-25', max_budget_minor: 150000, required_destinations: ['杭州'] },
-    unresolved: [],
     activities: [
       { start: '2026-10-24T01:00:00Z', end: '2026-10-24T03:30:00Z', location: '湖边', description: '散步', transport: '步行' },
       { start: '2026-10-25T06:00:00Z', end: '2026-10-25T08:30:00Z', location: '老街', description: '逛街', transport: '地铁' },
@@ -15,7 +14,7 @@ function plan(): PlanDraft {
     budget: { currency: 'CNY', total_minor: 120000, items: [{ label: '交通', amount_minor: 80000 }, { label: '餐饮', amount_minor: 40000 }] },
     lodging_needed: true,
     lodging: [{ place: '酒店', check_in: '2026-10-24', check_out: '2026-10-25' }],
-    assumptions: [{ id: 'arrival', text: '九点到达' }],
+    todos: [{ id: 'arrival', kind: 'confirmation', subject: 'general', title: '九点到达', description: '', status: 'pending', blocks_publish: true }],
     facts: [{ claim: '地铁可达', source_urls: ['https://example.test/metro'], pending: false, note: '' }],
     sources: [{ url: 'https://example.test/metro', title: '', excerpt: '', retrieved_at: '2026-10-21T08:00:00Z' }],
   }
@@ -64,7 +63,51 @@ describe('shared plan rules', () => {
   })
 
   it('requires every assumption to stay confirmed', () => {
-    expect(sharedSaveProblems(plan(), plan(), [])).toEqual(['还有假设没有确认。'])
-    expect(sharedSaveProblems(plan(), plan(), ['arrival', 'arrival'])).toEqual(['假设确认记录无效，请刷新后再试。'])
+    expect(sharedSaveProblems(plan(), plan(), [])).toEqual(['还有发布前待办未处理。'])
+    expect(sharedSaveProblems(plan(), plan(), ['arrival', 'arrival'])).toEqual(['待办确认记录无效，请刷新后再试。'])
+  })
+})
+
+
+describe('structured task publication rules', () => {
+  it('allows optional information and optional confirmations to remain pending', () => {
+    const next = plan()
+    next.todos = [
+      { id: 'meal', kind: 'information', subject: 'meal', title: '选择餐厅', description: '', status: 'pending', blocks_publish: false },
+      { id: 'photo', kind: 'confirmation', subject: 'general', title: '带上相机', description: '', status: 'pending', blocks_publish: false },
+    ]
+    expect(sharedSaveProblems(next, next, [])).toEqual([])
+  })
+
+  it('requires user approval even if the model marks a confirmation resolved', () => {
+    const next = plan()
+    next.todos[0].status = 'resolved'
+    expect(sharedSaveProblems(next, next, [])).toEqual(['还有发布前待办未处理。'])
+    expect(sharedSaveProblems(next, next, ['arrival'])).toEqual([])
+  })
+
+  it('does not let confirmation IDs bypass information or conflict tasks', () => {
+    for (const kind of ['information', 'conflict'] as const) {
+      const next = plan()
+      next.todos[0].kind = kind
+      expect(sharedSaveProblems(next, next, ['arrival'])).toEqual(['待办确认记录无效，请刷新后再试。'])
+      expect(sharedSaveProblems(next, next, [])).toEqual(['还有发布前待办未处理。'])
+      next.todos[0].status = 'resolved'
+      expect(sharedSaveProblems(next, next, [])).toEqual([])
+    }
+  })
+
+  it('excludes cancelled confirmations from approval and publication requirements', () => {
+    const next = plan()
+    next.todos[0].status = 'cancelled'
+    expect(sharedSaveProblems(next, next, [])).toEqual([])
+    expect(sharedSaveProblems(next, next, ['arrival'])).toEqual(['待办确认记录无效，请刷新后再试。'])
+  })
+
+  it('does not relax hard plan rules when every reminder is optional', () => {
+    const next = plan()
+    next.todos[0].blocks_publish = false
+    next.budget.total_minor += 1
+    expect(sharedSaveProblems(next, next, [])).toContain('预算合计需要等于各项明细之和。')
   })
 })

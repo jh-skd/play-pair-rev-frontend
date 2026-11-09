@@ -7,7 +7,6 @@ type User = components['schemas']['User']
 type Session = components['schemas']['Session']
 type Trip = components['schemas']['Trip']
 type TripPage = components['schemas']['TripList']
-type PlanDraft = components['schemas']['PlanDraft']
 type PlanningState = components['schemas']['PlanningState']
 type PublishedPlan = components['schemas']['PublishedPlan']
 type RegisterBody = paths['/users']['post']['requestBody']['content']['application/json']
@@ -15,7 +14,7 @@ type LoginBody = paths['/sessions']['post']['requestBody']['content']['applicati
 type CreateTripBody = paths['/trips']['post']['requestBody']['content']['application/json']
 type UpdateIdeaBody = paths['/trips/{id}/idea']['put']['requestBody']['content']['application/json']
 type DiscussBody = paths['/trips/{id}/messages']['post']['requestBody']['content']['application/json']
-type ConfirmBody = paths['/trips/{id}/assumptions']['put']['requestBody']['content']['application/json']
+type ConfirmBody = paths['/trips/{id}/todos/confirmations']['put']['requestBody']['content']['application/json']
 type PublishBody = paths['/trips/{id}/plan']['post']['requestBody']['content']['application/json']
 type SharedPlan = components['schemas']['SharedPlan']
 type SaveSharedPlanBody = components['schemas']['SaveSharedPlanRequest']
@@ -73,7 +72,7 @@ const apiErrorMessage = (code: string, status: number) => {
     pow_required: '需要安全校验，请完成校验后重试。',
     pow_invalid: '安全校验已失效，请重新校验后重试。',
     quota_exceeded: '今日 AI 额度已用尽，请在上海时间次日零点后再试；你仍可查看计划。',
-    ai_disabled: 'AI 讨论已暂停，你仍可查看计划和确认假设。',
+    ai_disabled: 'AI 讨论已暂停，你仍可查看计划和确认建议。',
     unauthenticated: '登录已过期，请重新登录。',
     not_found: '没有找到这条出行记录。',
     conflict: '记录刚刚发生了变化，请检查最新内容后再试。',
@@ -292,8 +291,8 @@ export class ApiClient {
     })
   }
 
-  confirmAssumptions(token: string, tripId: string, body: ConfirmBody) {
-    return this.request<PlanningState>(`/trips/${encodeURIComponent(tripId)}/assumptions`, {
+  confirmTodos(token: string, tripId: string, body: ConfirmBody) {
+    return this.request<PlanningState>(`/trips/${encodeURIComponent(tripId)}/todos/confirmations`, {
       method: 'PUT', token, body,
     })
   }
@@ -428,7 +427,3 @@ export class ApiClient {
 }
 
 export const api = new ApiClient()
-
-export function getAssumptionIds(draft: PlanDraft | null) {
-  return draft?.assumptions?.map((assumption) => assumption.id) ?? []
-}

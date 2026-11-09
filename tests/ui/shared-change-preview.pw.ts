@@ -7,7 +7,7 @@ const friendTrip: Trip = { id: 'trip-plan-changes', owner_id: 'friend-owner', id
 
 function seedSharedPlan(mockApi: MockApi) {
   mockApi.trips.set(friendTrip.id, friendTrip)
-  mockApi.shared.set(friendTrip.id, { trip_id: friendTrip.id, revision: 4, plan: makeV1('成都'), confirmed_assumptions: ['arrival'], editor_id: friendTrip.owner_id, updated_at: '2026-10-20T08:00:00Z' })
+  mockApi.shared.set(friendTrip.id, { trip_id: friendTrip.id, revision: 4, plan: makeV1('成都'), confirmed_todos: ['arrival'], editor_id: friendTrip.owner_id, updated_at: '2026-10-20T08:00:00Z' })
 }
 
 test('an existing activity is compared before save and only its changed row is marked after acknowledgement', async ({ page, mockApi }) => {
@@ -36,8 +36,8 @@ test('an existing activity is compared before save and only its changed row is m
   await expect(editor.getByRole('button', { name: '添加活动', exact: true })).toBeDisabled()
   await expect(editor.getByRole('button', { name: '取消编辑', exact: true })).toBeDisabled()
   await expect(page.locator('.activity-changed')).toHaveCount(0)
-  const body = request.request().postDataJSON() as { plan: ReturnType<typeof makeV1>; confirmed_assumptions: string[] }
-  const saved = { ...mockApi.shared.get(friendTrip.id)!, revision: 5, plan: body.plan, confirmed_assumptions: body.confirmed_assumptions, editor_id: 'user-ui' }
+  const body = request.request().postDataJSON() as { plan: ReturnType<typeof makeV1>; confirmed_todos: string[] }
+  const saved = { ...mockApi.shared.get(friendTrip.id)!, revision: 5, plan: body.plan, confirmed_todos: body.confirmed_todos, editor_id: 'user-ui' }
   mockApi.shared.set(friendTrip.id, saved)
   await save.respond(saved)
 
@@ -118,7 +118,7 @@ negotiationTest('private suggestion saving also locks the draft, preserves it af
   const request = await successfulSave.requested
   await expect(title).toBeDisabled()
   const body = request.request().postDataJSON()
-  const proposal = exampleProposal({ plan: body.plan, confirmed_assumptions: body.confirmed_assumptions })
+  const proposal = exampleProposal({ plan: body.plan, confirmed_todos: body.confirmed_todos })
   negotiation.snapshots.get('trip-a')!.proposals.push(proposal)
   negotiation.touch()
   await successfulSave.respond(proposal, 201)

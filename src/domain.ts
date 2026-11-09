@@ -13,3 +13,5 @@ export type PlanningState = components['schemas']['PlanningState']
 export type SharedPlan = components['schemas']['SharedPlan']
 export type CreatedInvitation = components['schemas']['CreatedInvitation']
 export type InvitationPreview = components['schemas']['InvitationPreview']
+
+export type PlanTodo = components['schemas']['PlanTodo']

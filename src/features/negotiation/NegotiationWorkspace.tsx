@@ -310,7 +310,7 @@ function NegotiationSession({ token, tripId, userId, ownerId, sharedRevision, on
             <h3 id={`${tabsId}-proposals`}>{t('计划建议')}</h3>
             <p className="negotiation-muted">{t('建议先由作者私下审阅，明确确认后才公开。公开与应用是两个独立操作。')}</p>
             {!manualBase && <button type="button" className="button-secondary" disabled={disabled} onClick={() => void run('open-proposal', () => api.getSharedPlan(token, tripId), setManualBase)}>{t('创建计划建议')}</button>}
-            {manualBase && <SharedPlanEditor latest={manualBase} mode="proposal" busy={disabled} onClose={() => setManualBase(null)} onSave={async (_revision, plan, confirmed) => ({ ok: await run('create-proposal', () => api.createPlanProposal(token, tripId, { plan, confirmed_assumptions: confirmed }), () => { setManualBase(null); callbacks.current.onToast(t('计划建议已保存为私有草稿，请先检查，再明确确认公开。')) }) })} />}
+            {manualBase && <SharedPlanEditor latest={manualBase} mode="proposal" busy={disabled} onClose={() => setManualBase(null)} onSave={async (_revision, plan, confirmed) => ({ ok: await run('create-proposal', () => api.createPlanProposal(token, tripId, { plan, confirmed_todos: confirmed }), () => { setManualBase(null); callbacks.current.onToast(t('计划建议已保存为私有草稿，请先检查，再明确确认公开。')) }) })} />}
             <div className="negotiation-form negotiation-assistant"><label>{t('计划修改请求')}<textarea rows={2} maxLength={4000} value={planInstruction} onChange={(event) => setPlanInstruction(event.target.value)} /></label><div className="negotiation-actions"><button type="button" className="button-secondary" disabled={disabled || !planInstruction.trim()} onClick={() => void askPlanAI()}><Sparkles size={16} aria-hidden="true" />{busy === 'plan-ai' ? t('AI 正在处理…') : t('请 AI 提出计划建议')}</button></div></div>
             {visibleProposals.length === 0 && <p className="negotiation-muted">{t('还没有计划建议。')}</p>}
             {visibleProposals.map((proposal) => <article className="negotiation-card" aria-label={proposal.plan.title} key={proposal.id}>
@@ -318,7 +318,7 @@ function NegotiationSession({ token, tripId, userId, ownerId, sharedRevision, on
               <p className="negotiation-status">{t(proposal.status === 'awaiting_confirmation' ? '私有 · 等待你确认' : proposal.status === 'pending' ? '已公开 · 待处理' : proposal.status === 'applied' ? '已应用' : '已撤回')}{proposal.source === 'ai' ? ` · ${t('AI 建议')}` : ` · ${t('成员建议')}`}</p>
               {(proposal.status === 'awaiting_confirmation' || proposal.status === 'pending') && <PlanChangePreview before={snapshot.current_plan} after={proposal.plan} />}
               {proposal.problems.length > 0 && <div><p className="negotiation-muted">{t('以下是上次校验记录，应用时会按当前需求重新检查。')}</p><ul className="negotiation-problems">{proposal.problems.map((problem) => <li key={problem}>{problem}</li>)}</ul></div>}
-              <details open={proposal.status === 'awaiting_confirmation' && proposal.author_id === userId}><summary>{t('检查完整建议')}</summary><PlanPreview plan={proposal.plan} confirmed={proposal.confirmed_assumptions} /></details>
+              <details open={proposal.status === 'awaiting_confirmation' && proposal.author_id === userId}><summary>{t('检查完整建议')}</summary><PlanPreview plan={proposal.plan} confirmed={proposal.confirmed_todos} /></details>
               {proposal.status !== 'awaiting_confirmation' && proposal.status !== 'withdrawn' && <Positions targetType="proposal" targetId={proposal.id} userId={userId} snapshot={snapshot} disabled={disabled} readOnly={proposal.status !== 'pending'} memberName={memberName} onSet={(stance) => run('position', () => api.setPosition(token, tripId, { target_type: 'proposal', target_id: proposal.id, stance }))} />}
               {proposal.author_id === userId && <div className="negotiation-actions">
                 {proposal.status === 'awaiting_confirmation' && <button type="button" className="button-primary" disabled={disabled} onClick={() => void run('confirm-proposal', () => api.confirmPlanProposal(token, tripId, proposal.id))}>{t('确认并公开建议')}</button>}
@@ -466,7 +466,7 @@ function VersionHistory({ active, token, tripId, currentRevision, currentPlan, d
               <h4>{t('修订')} {version.revision} · {version.plan.title}</h4>
               <small>{memberName(version.editor_id)} · {formatDate(version.updated_at)}</small>
             </div>
-            <details><summary>{t('查看完整版本')}</summary><PlanPreview plan={version.plan} confirmed={version.confirmed_assumptions} /></details>
+            <details><summary>{t('查看完整版本')}</summary><PlanPreview plan={version.plan} confirmed={version.confirmed_todos} /></details>
             <div className="negotiation-actions">
               <button type="button" className="button-secondary" disabled={disabled || version.revision === currentRevision} onClick={() => void run('compare', () => api.compareSharedPlan(token, tripId, version.revision, currentRevision), (result) => { setComparison(result); setComparisonPlans({ before: version.plan, after: currentPlan }) })}>{t('与当前版本比较')}</button>
               <button type="button" className="button-secondary" disabled={disabled || version.revision === currentRevision} onClick={() => { clearError(); setRestoring(version) }}>{t('恢复此版本')}</button>

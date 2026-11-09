@@ -16,10 +16,9 @@ export function examplePlan(title = 'A relaxed lake weekend'): Schema['PlanDraft
     title, timezone: 'Asia/Shanghai', start_date: '2026-11-07', end_date: '2026-11-08', participants: 3,
     destinations: ['Hangzhou'], requirements: ['Keep a relaxed pace'],
     constraints: { earliest_date: '2026-11-07', latest_date: '2026-11-08', max_budget_minor: 180000, required_destinations: ['Hangzhou'] },
-    unresolved: [],
     activities: [{ start: '2026-11-07T09:00:00+08:00', end: '2026-11-07T11:00:00+08:00', location: 'West Lake', description: 'Walk beside the water.', transport: 'Walk' }],
     budget: { currency: 'CNY', total_minor: 120000, items: [{ label: 'Travel and meals', amount_minor: 120000 }] },
-    lodging_needed: false, lodging: [], assumptions: [{ id: 'arrival', text: 'Everyone can arrive before 09:00.' }],
+    lodging_needed: false, lodging: [], todos: [{ id: 'arrival', kind: 'confirmation', subject: 'general', title: 'Everyone can arrive before 09:00.', description: '', status: 'pending', blocks_publish: true }],
     facts: [], sources: [],
   }
 }
@@ -35,7 +34,7 @@ export function exampleCandidate(): Schema['PlaceCandidate'] {
 export function exampleProposal(overrides: Partial<Schema['PlanProposal']> = {}): Schema['PlanProposal'] {
   return {
     id: 'proposal-example', author_id: memberId, status: 'awaiting_confirmation', source: 'member',
-    plan: examplePlan('A private plan suggestion'), confirmed_assumptions: ['arrival'], problems: [],
+    plan: examplePlan('A private plan suggestion'), confirmed_todos: ['arrival'], problems: [],
     created_at: createdAt, updated_at: createdAt, ...overrides,
   }
 }
@@ -58,7 +57,7 @@ export class NegotiationMock {
   constructor() {
     for (const trip of this.trips) {
       const plan = examplePlan(trip.id === 'trip-a' ? 'A relaxed lake weekend' : 'An old town weekend')
-      const shared: Schema['SharedPlan'] = { trip_id: trip.id, revision: trip.revision, plan, confirmed_assumptions: ['arrival'], editor_id: ownerId, updated_at: createdAt }
+      const shared: Schema['SharedPlan'] = { trip_id: trip.id, revision: trip.revision, plan, confirmed_todos: ['arrival'], editor_id: ownerId, updated_at: createdAt }
       this.shared.set(trip.id, shared)
       this.history.set(trip.id, [shared, { ...structuredClone(shared), revision: 1, plan: examplePlan('Original published weekend') }])
       this.snapshots.set(trip.id, {
@@ -127,7 +126,7 @@ export class NegotiationMock {
     const body = call.body as Record<string, unknown>
     if (!resource && call.method === 'GET') { await route.fulfill({ json: trip }); return }
     if (resource === 'planning' && call.method === 'GET') {
-      await route.fulfill({ json: { revision: trip.revision, messages: [], draft: shared.plan, confirmed_assumptions: ['arrival'], problems: [], published: { number: 1, plan: shared.plan, confirmed_assumptions: ['arrival'], publisher_id: trip.owner_id, published_at: createdAt } } })
+      await route.fulfill({ json: { can_publish: false, revision: trip.revision, messages: [], draft: shared.plan, confirmed_todos: ['arrival'], problems: [], published: { number: 1, plan: shared.plan, confirmed_todos: ['arrival'], publisher_id: trip.owner_id, published_at: createdAt } } })
       return
     }
     if (resource === 'shared-plan' && call.method === 'GET') { await route.fulfill({ json: shared }); return }
@@ -173,7 +172,7 @@ export class NegotiationMock {
       this.touch(tripId); await route.fulfill({ json: candidate }); return
     }
     if ((resource === 'plan-proposals' || resource === 'assistant/plan') && call.method === 'POST') {
-      const next = exampleProposal(resource === 'assistant/plan' ? { source: 'ai', plan: examplePlan('AI private suggestion') } : { plan: body.plan as Schema['PlanDraft'], confirmed_assumptions: body.confirmed_assumptions as string[] })
+      const next = exampleProposal(resource === 'assistant/plan' ? { source: 'ai', plan: examplePlan('AI private suggestion') } : { plan: body.plan as Schema['PlanDraft'], confirmed_todos: body.confirmed_todos as string[] })
       snapshot.proposals.push(next); this.touch(tripId); await route.fulfill({ status: 201, json: next }); return
     }
     if (segments[2] === 'plan-proposals' && segments[4] === 'confirm') {

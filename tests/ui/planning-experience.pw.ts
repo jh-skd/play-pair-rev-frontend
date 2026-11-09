@@ -17,7 +17,7 @@ test('the AI itinerary card opens the real map and shortcuts only compose a mess
 })
 
 test('overall review is required and is invalidated when the server revision changes', async ({ page, mockApi }) => {
-  mockApi.states.set(tripA.id, makePlanning(tripA, { draft: makeV1(), problems: [], confirmed_assumptions: ['arrival'] }))
+  mockApi.states.set(tripA.id, makePlanning(tripA, { draft: makeV1(), problems: [], can_publish: true, confirmed_todos: ['arrival'] }))
   await openTrip(page)
   await page.getByRole('button', { name: '核对完整方案' }).click()
   const review = page.getByRole('checkbox', { name: '所有信息确认无误' })
@@ -38,7 +38,7 @@ test('overall review is required and is invalidated when the server revision cha
 for (const succeeds of [true, false]) {
   test(`publishing ${succeeds ? 'shows the trip poster only after success' : 'keeps the plan and shows no celebration on failure'}`, async ({ page, mockApi }) => {
     const plan = makeV1()
-    mockApi.states.set(tripA.id, makePlanning(tripA, { draft: plan, problems: [], confirmed_assumptions: ['arrival'] }))
+    mockApi.states.set(tripA.id, makePlanning(tripA, { draft: plan, problems: [], can_publish: true, confirmed_todos: ['arrival'] }))
     const pending = mockApi.hold('POST', '/trips/trip-a/plan')
     await openTrip(page)
     await page.getByRole('button', { name: '核对完整方案' }).click()
@@ -74,7 +74,7 @@ for (const succeeds of [true, false]) {
 test('the success poster fits a phone and reduced motion removes movement without delaying actions', async ({ page, mockApi }) => {
   await page.setViewportSize({ width: 375, height: 844 })
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  mockApi.states.set(tripA.id, makePlanning(tripA, { draft: makeV1(), problems: [], confirmed_assumptions: ['arrival'] }))
+  mockApi.states.set(tripA.id, makePlanning(tripA, { draft: makeV1(), problems: [], can_publish: true, confirmed_todos: ['arrival'] }))
   mockApi.on('POST', '/trips/trip-a/plan', async (route) => {
     publishTrip(mockApi, tripA)
     await route.fulfill({ json: mockApi.states.get(tripA.id)!.published! })
@@ -119,7 +119,7 @@ for (const returnToInvitation of [false, true]) {
     const invite = 'q'.repeat(43)
     const friend = { ...tripA, id: 'trip-friend', owner_id: 'friend-owner', idea: '朋友的周末计划' }
     mockApi.joinable.set(friend.id, friend)
-    mockApi.shared.set(friend.id, { trip_id: friend.id, revision: 1, plan: makeV1(), confirmed_assumptions: ['arrival'], editor_id: friend.owner_id, updated_at: '2026-11-09T08:00:00Z' })
+    mockApi.shared.set(friend.id, { trip_id: friend.id, revision: 1, plan: makeV1(), confirmed_todos: ['arrival'], editor_id: friend.owner_id, updated_at: '2026-11-09T08:00:00Z' })
     mockApi.invitations.set(invite, { id: 'invite-friend', tripId: friend.id })
     const pending = mockApi.hold('POST', `/invitations/${invite}/accept`)
     await page.goto('/invite/' + invite)
@@ -127,6 +127,7 @@ for (const returnToInvitation of [false, true]) {
     await pending.requested
     await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '首页', exact: true }).click()
     await expect(page).toHaveURL('/')
+    await expect(page.getByRole('heading', { name: '下一站，去哪里？' })).toBeVisible()
     if (returnToInvitation) {
       await page.goBack()
       await expect(page).toHaveURL('/invite/' + invite)

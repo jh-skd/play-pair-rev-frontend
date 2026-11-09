@@ -1,4 +1,5 @@
 import type { PlanDraft } from '../../domain'
+import { todoKindLabel } from './plan-todos'
 
 export type PlanChange = {
   path: string
@@ -17,7 +18,7 @@ const fieldNames: Record<string, string> = {
   total_minor: '合计', items: '预算项目', label: '项目', amount_minor: '金额', lodging_needed: '是否需要住宿',
   lodging: '住宿', place: '住宿地点', check_in: '入住', check_out: '退房', constraints: '硬性边界',
   earliest_date: '最早日期', latest_date: '最晚日期', max_budget_minor: '预算上限', required_destinations: '必须包含的地点',
-  assumptions: '需要你确认的假设', id: '标识', text: '内容', unresolved: '尚未确定', facts: '事实依据',
+  todos: '规划待办', id: '标识', kind: '类型', subject: '主题', status: '状态', blocks_publish: '是否阻止发布', facts: '事实依据',
   claim: '信息', source_urls: '来源链接', pending: '待核实', note: '备注', sources: '参考来源',
   url: '链接', excerpt: '摘要', retrieved_at: '获取时间',
 }
@@ -138,6 +139,14 @@ export function formatChangeValue(value: unknown, path: string, plan: PlanDraft,
     if (!Number.isFinite(date.getTime())) return value || translate('时间待确认')
     const options: Intl.DateTimeFormatOptions = { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: instant ? plan.timezone : 'UTC', ...(instant ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } : {}) }
     try { return `${new Intl.DateTimeFormat(locale, options).format(date)}${instant ? ` · ${plan.timezone}` : ''}` } catch { return value }
+  }
+  if (typeof value === 'string' && path.startsWith('/todos/')) {
+    if (key === 'kind' && ['information', 'confirmation', 'conflict'].includes(value)) return translate(todoKindLabel(value as PlanDraft['todos'][number]['kind']))
+    const labels: Record<string, Record<string, string>> = {
+      status: { pending: '待处理', resolved: '已处理', cancelled: '已取消' },
+      subject: { general: '一般事项', dates: '日期', participants: '人数', destination: '目的地', meeting_point: '集合地点', activities: '每日安排', budget: '预算', transport: '交通方式', meal: '餐饮', lodging: '住宿', sources: '参考来源' },
+    }
+    return translate(labels[key]?.[value] ?? value)
   }
   if (typeof value === 'string') return value
   if (Array.isArray(value)) return value.length ? value.map((item, index) => formatChangeValue(item, `${path}/${index}`, plan, locale, translate)).join('\n') : translate('无')

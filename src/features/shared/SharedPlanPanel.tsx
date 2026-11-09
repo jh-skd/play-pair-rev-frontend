@@ -61,7 +61,7 @@ export function SharedPlanPanel({
         <>
           <p className="shared-banner"><CheckCircle2 size={16} />{t('这是大家共同编辑的当前计划；发布时的方案会保留。')}</p>
           {savedPlanVisible && changedIndices.length > 0 && <p className="shared-change-note" role="status">{t('修改已保存，更新的活动已在原行程中标出。')}</p>}
-          <PlanDetail draft={plan} current changedActivityIndices={changedIndices} problems={[]} confirmed={new Set(shared.confirmed_assumptions)} readOnly busy={false} canPublish={false} onConfirm={() => undefined} onPublish={() => undefined} />
+          <PlanDetail draft={plan} current changedActivityIndices={changedIndices} problems={[]} confirmed={new Set(shared.confirmed_todos)} readOnly busy={false} canPublish={false} onConfirm={() => undefined} onPublish={() => undefined} />
         </>
       )}
     </div>

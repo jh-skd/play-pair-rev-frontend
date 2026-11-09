@@ -20,7 +20,6 @@ export function makeDraft(label = '杭州'): PlanDraft {
       earliest_date: '2026-10-24', latest_date: '2026-10-25',
       max_budget_minor: 150000, required_destinations: [label],
     },
-    unresolved: ['午餐餐厅待讨论'],
     activities: [
       {
         start: '2026-10-24T09:00:00+08:00', end: '2026-10-24T11:30:00+08:00',
@@ -37,7 +36,7 @@ export function makeDraft(label = '杭州'): PlanDraft {
     },
     lodging_needed: true,
     lodging: [{ place: label + '市中心酒店', check_in: '2026-10-24', check_out: '2026-10-25' }],
-    assumptions: [{ id: 'arrival', text: '周六上午九点可以到达' }],
+    todos: [{ id: 'meal', kind: 'information', subject: 'meal', title: '午餐餐厅待讨论', description: '出发前再选一家喜欢的餐厅。', status: 'pending', blocks_publish: false }, { id: 'arrival', kind: 'confirmation', subject: 'general', title: '周六上午九点可以到达', description: '', status: 'pending', blocks_publish: true }],
     facts: [
       { claim: '景区营业时间需要再次核实', source_urls: [], pending: true, note: '出发前查看官方公告' },
       { claim: '市区可以乘地铁出行', source_urls: ['https://example.test/metro'], pending: false, note: '仅用于测试的模拟资料' },
@@ -53,18 +52,18 @@ export function makeDraft(label = '杭州'): PlanDraft {
 export function makeV1(label = '杭州'): PlanDraft {
   const draft = makeDraft(label)
   // Every referenced URL must be a listed source, as the backend requires for V1.
-  return { ...draft, unresolved: [], sources: [...draft.sources, { ...draft.sources[0], url: 'https://example.test/metro', title: '模拟地铁指南' }] }
+  return { ...draft, todos: draft.todos.filter((item) => item.id !== 'meal'), sources: [...draft.sources, { ...draft.sources[0], url: 'https://example.test/metro', title: '模拟地铁指南' }] }
 }
 
 /** Marks the trip's M1 state as published and seeds its shared current plan at the trip revision. */
 export function publishTrip(mockApi: MockApi, trip: Trip, overrides: Partial<SharedPlan> = {}) {
   const plan = makeV1(trip.id === tripA.id ? '杭州' : '苏州')
   mockApi.states.set(trip.id, makePlanning(trip, {
-    draft: plan, problems: [], confirmed_assumptions: ['arrival'],
-    published: { number: 1, plan, confirmed_assumptions: ['arrival'], publisher_id: trip.owner_id, published_at: '2026-10-20T08:00:00Z' },
+    draft: plan, problems: [], confirmed_todos: ['arrival'],
+    published: { number: 1, plan, confirmed_todos: ['arrival'], publisher_id: trip.owner_id, published_at: '2026-10-20T08:00:00Z' },
   }))
   mockApi.shared.set(trip.id, {
-    trip_id: trip.id, revision: trip.revision, plan, confirmed_assumptions: ['arrival'],
+    trip_id: trip.id, revision: trip.revision, plan, confirmed_todos: ['arrival'],
     editor_id: trip.owner_id, updated_at: '2026-10-20T08:00:00Z', ...overrides,
   })
 }
@@ -74,9 +73,10 @@ export { testUser }
 export function makePlanning(trip: Trip, overrides: Partial<PlanningState> = {}): PlanningState {
   return {
     revision: trip.revision,
+    can_publish: false,
     messages: [{ role: 'assistant', content: trip.id === tripA.id ? 'A 的讨论记录' : 'B 的讨论记录' }],
     draft: makeDraft(trip.id === tripA.id ? '杭州' : '苏州'),
-    confirmed_assumptions: [], problems: ['还需要确认同行人数'], published: null,
+    confirmed_todos: [], problems: ['还需要确认同行人数'], published: null,
     ...overrides,
   }
 }
@@ -189,7 +189,7 @@ export class MockApi {
       const body = request.postDataJSON() as { message: string }
       const state = this.states.get(trip.id)!
       const next: PlanningState = {
-        ...state, revision: state.revision + 1,
+        ...state, revision: state.revision + 1, confirmed_todos: [], can_publish: false,
         messages: [...state.messages, { role: 'user', content: body.message }, { role: 'assistant', content: '已收到补充。' }],
       }
       this.states.set(trip.id, next)
@@ -201,7 +201,7 @@ export class MockApi {
       const current = invitation && this.shared.get(invitation.tripId)
       if (!invitation || !current) { await route.fulfill({ status: 404, json: { error: 'not_found' } }); return }
       const owner = this.trips.get(invitation.tripId) ?? this.joinable.get(invitation.tripId)!
-      await route.fulfill({ json: { trip_id: invitation.tripId, idea: owner.idea, version: { number: 1, plan: current.plan, confirmed_assumptions: current.confirmed_assumptions, publisher_id: owner.owner_id, published_at: '2026-10-20T08:00:00Z' } } })
+      await route.fulfill({ json: { trip_id: invitation.tripId, idea: owner.idea, version: { number: 1, plan: current.plan, confirmed_todos: current.confirmed_todos, publisher_id: owner.owner_id, published_at: '2026-10-20T08:00:00Z' } } })
       return
     }
     if (method === 'POST' && segments[0] === 'invitations' && segments[2] === 'accept') {
@@ -230,9 +230,9 @@ export class MockApi {
       if (!current) { await route.fulfill({ status: 404, json: { error: 'not_found' } }); return }
       if (method === 'GET') { await route.fulfill({ json: current }); return }
       if (method === 'PUT') {
-        const body = request.postDataJSON() as { revision: number; plan: PlanDraft; confirmed_assumptions: string[] }
+        const body = request.postDataJSON() as { revision: number; plan: PlanDraft; confirmed_todos: string[] }
         if (body.revision !== current.revision) { await route.fulfill({ status: 409, json: { error: 'conflict' } }); return }
-        const next: SharedPlan = { ...current, revision: current.revision + 1, plan: body.plan, confirmed_assumptions: body.confirmed_assumptions, editor_id: testUser.id, updated_at: '2026-10-26T09:00:00Z' }
+        const next: SharedPlan = { ...current, revision: current.revision + 1, plan: body.plan, confirmed_todos: body.confirmed_todos, editor_id: testUser.id, updated_at: '2026-10-26T09:00:00Z' }
         this.shared.set(trip.id, next)
         await route.fulfill({ json: next })
         return

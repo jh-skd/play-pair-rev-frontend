@@ -223,7 +223,7 @@ for (const error of [{ code: 'pow_invalid', status: 400, text: /校验.*失效|�
     await expect(page.getByRole('alert').first()).toContainText(error.text)
     await expect(composer).toHaveValue('不要丢失这条消息')
     expect(launch.count('POST', '/trips/trip-a/messages')).toBe(error.code === 'pow_invalid' ? 3 : 1)
-    await page.getByRole('button', { name: '查看完整计划与假设' }).click()
+    await page.getByRole('button', { name: '查看完整计划与待办' }).click()
     await expect(page.getByRole('heading', { name: '杭州两日出行', exact: true })).toBeVisible()
   })
 }

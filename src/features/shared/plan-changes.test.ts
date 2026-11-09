@@ -7,14 +7,13 @@ function plan(): PlanDraft {
     title: '杭州两日出行', timezone: 'Asia/Shanghai', start_date: '2026-10-24', end_date: '2026-10-25', participants: 2,
     destinations: ['杭州'], requirements: ['节奏轻松'],
     constraints: { earliest_date: '2026-10-24', latest_date: '2026-10-25', max_budget_minor: 150000, required_destinations: ['杭州'] },
-    unresolved: [],
     activities: [
       { start: '2026-10-24T01:00:00Z', end: '2026-10-24T03:30:00Z', location: '湖边', description: '散步', transport: '步行' },
       { start: '2026-10-25T06:00:00Z', end: '2026-10-25T08:30:00Z', location: '老街', description: '逛街', transport: '地铁' },
     ],
     budget: { currency: 'CNY', total_minor: 120099, items: [{ label: '交通', amount_minor: 80000 }, { label: '餐饮', amount_minor: 40099 }] },
     lodging_needed: true, lodging: [{ place: '酒店', check_in: '2026-10-24', check_out: '2026-10-25' }],
-    assumptions: [{ id: 'arrival', text: '九点到达' }], facts: [], sources: [],
+    todos: [{ id: 'arrival', kind: 'confirmation', subject: 'general', title: '九点到达', description: '', status: 'pending', blocks_publish: true }], facts: [], sources: [],
   }
 }
 
@@ -52,6 +51,14 @@ describe('plan change preview', () => {
     after.activities[1] = { ...after.activities[1], location: '新展馆', description: '看展', transport: '公交' }
     expect(planChanges(before, after).map((change) => change.path)).toEqual(['/activities/1/location', '/activities/1/description', '/activities/1/transport'])
     expect(changedActivityIndices(before, after)).toEqual([1])
+  })
+
+  it('formats structured task enums without exposing protocol values', () => {
+    const current = plan()
+    expect(formatChangeValue('information', '/todos/0/kind', current)).toBe('补充信息')
+    expect(formatChangeValue('pending', '/todos/0/status', current)).toBe('待处理')
+    expect(formatChangeValue('meeting_point', '/todos/0/subject', current)).toBe('集合地点')
+    expect(formatChangeValue('pending', '/title', current)).toBe('pending')
   })
 
   it('formats money without losing cents and dates in the plan timezone', () => {

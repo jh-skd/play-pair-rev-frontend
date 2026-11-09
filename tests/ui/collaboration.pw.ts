@@ -9,7 +9,7 @@ function seedFriendTrip(mockApi: MockApi, joined: boolean) {
   if (joined) mockApi.trips.set(friendTrip.id, friendTrip)
   else mockApi.joinable.set(friendTrip.id, friendTrip)
   mockApi.shared.set(friendTrip.id, {
-    trip_id: friendTrip.id, revision: friendTrip.revision, plan: makeV1('成都'), confirmed_assumptions: ['arrival'],
+    trip_id: friendTrip.id, revision: friendTrip.revision, plan: makeV1('成都'), confirmed_todos: ['arrival'],
     editor_id: friendTrip.owner_id, updated_at: '2026-10-20T08:00:00Z',
   })
   mockApi.invitations.set(inviteToken, { id: 'inv-f', tripId: friendTrip.id })
@@ -169,9 +169,9 @@ test('a member edits the current plan with local checks before saving', async ({
   await expect(page.getByRole('status').filter({ hasText: '已保存为修订 5。' })).toBeVisible()
   await expect(page.getByRole('heading', { level: 2, name: '成都慢游' })).toBeVisible()
   await expect(page.getByText('你更新于', { exact: false })).toBeVisible()
-  const body = mockApi.calls.find((call) => call.method === 'PUT')!.body as { revision: number; plan: ReturnType<typeof makeV1>; confirmed_assumptions: string[] }
+  const body = mockApi.calls.find((call) => call.method === 'PUT')!.body as { revision: number; plan: ReturnType<typeof makeV1>; confirmed_todos: string[] }
   expect(body.revision).toBe(4)
-  expect(body.confirmed_assumptions).toEqual(['arrival'])
+  expect(body.confirmed_todos).toEqual(['arrival'])
   expect(body.plan.requirements).toEqual(['希望安排节奏轻松一些', '晚上想看演出'])
   expect(body.plan.budget).toEqual({ currency: 'CNY', total_minor: 130000, items: [{ label: '交通与住宿', amount_minor: 90000 }, { label: '餐饮与活动', amount_minor: 40000 }] })
   expect(body.plan.activities[0].start).toBe('2026-10-24T02:00:00Z')

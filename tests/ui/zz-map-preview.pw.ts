@@ -15,7 +15,7 @@ test('map preview with confirmed stops', async ({ page, mockApi }) => {
     { start: '2026-10-25T13:30:00+08:00', end: '2026-10-25T15:30:00+08:00', location: '九溪烟树', description: '沿溪徒步下山。', transport: '步行' },
     { start: '2026-10-25T16:30:00+08:00', end: '2026-10-25T17:30:00+08:00', location: '钱塘江大桥', description: '江边骑行看日落后返程。', transport: '骑行' },
   ]
-  mockApi.states.set(tripA.id, makePlanning(tripA, { draft: plan, problems: [], confirmed_assumptions: ['arrival'] }))
+  mockApi.states.set(tripA.id, makePlanning(tripA, { draft: plan, problems: [], can_publish: true, confirmed_todos: ['arrival'] }))
   await mkdir(out, { recursive: true })
   await openTrip(page)
 

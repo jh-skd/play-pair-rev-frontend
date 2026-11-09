@@ -1,6 +1,7 @@
 import { ArrowRight, Check, CheckCircle2, CircleHelp, Compass, FileText, Sparkles, TriangleAlert } from 'lucide-react'
-import type { PlanDraft } from '../../domain'
+import type { PlanDraft, PlanTodo } from '../../domain'
 import { getStoredLocale, translate as t } from '../../i18n'
+import { PlanTodos } from './PlanTodos'
 import { formatActivityDateRange, formatClock, formatDate, formatMoney } from '../../lib/format'
 
 export function MetaRow({ label, value }: { label: string; value: string }) {
@@ -21,6 +22,7 @@ export function PlanDetail({
   reviewed = false,
   onReview,
   changedActivityIndices = [],
+  onDiscussTodo,
 }: {
   draft: PlanDraft
   /** Shared current plan (M2) rather than the immutable V1 snapshot. */
@@ -37,26 +39,19 @@ export function PlanDetail({
   reviewed?: boolean
   onReview?: (checked: boolean) => void
   changedActivityIndices?: number[]
+  onDiscussTodo?: (todo: PlanTodo) => void
 }) {
-  const assumptionIds = draft.assumptions?.map((item) => item.id) ?? []
-  const additionalUnresolved = draft.unresolved.filter((item) => !problems.includes(item))
   const pendingFacts = (draft.facts ?? []).filter((fact) => fact.pending)
   const verifiedFacts = (draft.facts ?? []).filter((fact) => !fact.pending)
   const moreDetailsCount = Number(Boolean(draft.constraints)) + draft.requirements.length + verifiedFacts.length + (draft.sources?.length ?? 0)
 
-  function toggleAssumption(id: string) {
-    const next = new Set(confirmed)
-    if (next.has(id)) next.delete(id)
-    else next.add(id)
-    onConfirm([...next])
-  }
 
   return (
     <div className="plan-detail">
       {problems.length > 0 && (
         <section className="plan-section problems-section">
           <div className="plan-section-title"><span className="section-symbol danger"><TriangleAlert size={16} /></span><div><h3>{t("还需要补充")}</h3><p>{t('这些事项处理后才能发布计划。')}</p></div></div>
-          <ul className="problem-list">{problems.map((problem, index) => <li key={`${index}-${problem}`}>{problem}</li>)}</ul>
+          <ul className="problem-list">{problems.map((problem, index) => <li key={`${index}-${problem}`}>{t(problem)}</li>)}</ul>
         </section>
       )}
       <section className="plan-section">
@@ -75,29 +70,13 @@ export function PlanDetail({
         {draft.lodging_needed === true && <div className="stay-summary"><strong>{t("住宿安排")}</strong>{draft.lodging.length ? draft.lodging.map((stay) => <span key={`${stay.place}-${stay.check_in}`}>{stay.place} · {formatDate(stay.check_in)} – {formatDate(stay.check_out)}</span>) : <span>{t("地点待确定")}</span>}</div>}
       </section>
 
-      <div className="plan-two-col">
-        <section className="plan-section">
+      <section className="plan-section">
           <div className="plan-section-title"><span className="section-symbol green"><FileText size={16} /></span><div><h3>{t("预算")}</h3><p>{draft.budget?.currency || t('币种待确认')}</p></div></div>
           <strong className="budget-total">{formatMoney(draft.budget?.total_minor, draft.budget?.currency)}</strong>
           {draft.budget?.items?.map((item, index) => <div className="budget-item" key={`${item.label}-${index}`}><span>{item.label}</span><span>{formatMoney(item.amount_minor, draft.budget?.currency)}</span></div>)}
-        </section>
-        <section className="plan-section">
-          <div className="plan-section-title"><span className="section-symbol lavender"><CircleHelp size={16} /></span><div><h3>{t("尚未确定")}</h3><p>{t("出发前需要确认的信息")}</p></div></div>
-          {additionalUnresolved.length > 0 ? <ul className="plain-list">{additionalUnresolved.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}</ul> : <p className="muted-copy">{t("目前没有额外未解决事项。")}</p>}
-        </section>
-      </div>
+      </section>
 
-      {(draft.assumptions?.length ?? 0) > 0 && (
-        <section className="plan-section assumptions-section">
-          <div className="plan-section-title"><span className="section-symbol amber"><CircleHelp size={16} /></span><div><h3>{t(preview ? '此版本中的假设' : '需要你确认的假设')}</h3><p>{preview ? t('假设确认状态按此版本记录显示。') : readOnly ? current ? t('已全部确认') : t('已随初步方案发布') : t('确认后才能发布计划')}</p></div></div>
-          <div className="assumptions-list">{draft.assumptions?.map((item) => (
-            <label className={`assumption-row ${confirmed.has(item.id) || (readOnly && !preview) ? 'checked' : ''}`} key={item.id}>
-              <input type="checkbox" checked={(readOnly && !preview) || confirmed.has(item.id)} disabled={readOnly || busy} onChange={() => toggleAssumption(item.id)} />
-              <span className="custom-check"><Check size={13} /></span><span>{item.text}</span>
-            </label>
-          ))}</div>
-        </section>
-      )}
+      <PlanTodos todos={draft.todos} confirmed={confirmed} readOnly={readOnly} busy={busy} preview={preview} onConfirm={onConfirm} onDiscuss={onDiscussTodo} />
 
       {pendingFacts.length > 0 && <section className="plan-section pending-facts-section"><div className="plan-section-title"><span className="section-symbol amber"><TriangleAlert size={16} /></span><div><h3>{t("需要核实")}</h3><p>{t("出发前复核价格、营业时间等信息")}</p></div></div><div className="fact-list">{pendingFacts.map((fact, index) => <div className="fact-row" key={`${index}-${fact.claim}`}><span><TriangleAlert size={15} /></span><div><strong>{fact.claim}</strong>{fact.note && <p>{fact.note}</p>}{fact.source_urls?.map((url) => <a href={url} target="_blank" rel="noreferrer" key={url}>{url}</a>)}</div><small>{t("待核实")}</small></div>)}</div></section>}
 
@@ -118,13 +97,9 @@ export function PlanDetail({
 
       {!readOnly && onReview && <label className="plan-review"><input type="checkbox" checked={reviewed} disabled={busy} onChange={(event) => onReview(event.target.checked)} /><span><strong>{t('所有信息确认无误')}</strong><small>{t('已核对日期、人数、地点、预算与待核实信息。方案更新后，请重新确认。')}</small></span></label>}
       <div className="publish-row">
-        <div className="publish-copy">{preview ? <><FileText size={16} aria-hidden="true" /><span>{t('建议或历史预览，不会修改当前计划。')}</span></> : readOnly ? <><CheckCircle2 size={16} /><span>{current ? t('这是大家共同编辑的当前计划。') : t('这是发布时的初步方案。')}</span></> : problems.length ? <><TriangleAlert size={16} /><span>{t('完成上方事项后可发布。')}</span></> : !allConfirmed(assumptionIds, confirmed) ? <><CircleHelp size={16} /><span>{t('确认全部假设后可发布。')}</span></> : <><CheckCircle2 size={16} /><span>{t('核对全部信息后，即可发布初步方案。')}</span></>}</div>
+        <div className="publish-copy">{preview ? <><FileText size={16} aria-hidden="true" /><span>{t('建议或历史预览，不会修改当前计划。')}</span></> : readOnly ? <><CheckCircle2 size={16} /><span>{current ? t('这是大家共同编辑的当前计划。') : t('这是发布时的初步方案。')}</span></> : problems.length ? <><TriangleAlert size={16} /><span>{t('完成上方事项后可发布。')}</span></> : !canPublish ? <><CircleHelp size={16} /><span>{t('请处理发布前待办，或等待 AI 回复后刷新状态。')}</span></> : <><CheckCircle2 size={16} /><span>{t('核对全部信息后，即可发布初步方案。')}</span></>}</div>
         {!readOnly && <button className="button-primary" disabled={!canPublish || busy || (Boolean(onReview) && !reviewed)} onClick={onPublish}>{busy ? t('保存中…') : t('发布初步方案')} <ArrowRight size={16} /></button>}
       </div>
     </div>
   )
-}
-
-function allConfirmed(ids: string[], confirmed: Set<string>) {
-  return ids.every((id) => confirmed.has(id))
 }

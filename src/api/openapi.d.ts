@@ -355,7 +355,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/trips/{id}/assumptions": {
+    "/trips/{id}/todos/confirmations": {
         parameters: {
             query?: never;
             header?: never;
@@ -365,8 +365,8 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Replace confirmed assumption IDs */
-        put: operations["confirmAssumptions"];
+        /** Replace the approved confirmation TODO IDs */
+        put: operations["confirmTodos"];
         post?: never;
         delete?: never;
         options?: never;
@@ -987,7 +987,7 @@ export interface components {
             /** Format: int64 */
             revision: number;
             plan: components["schemas"]["PlanDraft"];
-            confirmed_assumptions: string[];
+            confirmed_todos: string[];
             editor_id: string;
             /** Format: date-time */
             updated_at: string;
@@ -996,7 +996,7 @@ export interface components {
             /** Format: int64 */
             revision: number;
             plan: components["schemas"]["PlanDraft"];
-            confirmed_assumptions: string[];
+            confirmed_todos: string[];
         };
         /** @enum {string} */
         DiscussionReferenceType: "candidate" | "proposal" | "revision";
@@ -1127,7 +1127,7 @@ export interface components {
             status: components["schemas"]["PlanProposalStatus"];
             source: components["schemas"]["PlanProposalSource"];
             plan: components["schemas"]["PlanDraft"];
-            confirmed_assumptions: string[];
+            confirmed_todos: string[];
             problems: string[];
             /** Format: int64 */
             applied_revision?: number;
@@ -1138,7 +1138,7 @@ export interface components {
         };
         CreatePlanProposalRequest: {
             plan: components["schemas"]["PlanDraft"];
-            confirmed_assumptions: string[];
+            confirmed_todos: string[];
         };
         PlanAssistantRequest: {
             instruction: string;
@@ -1283,21 +1283,23 @@ export interface components {
             message: string;
             pow?: components["schemas"]["PoWProof"];
         };
-        ConfirmAssumptionsRequest: {
+        ConfirmTodosRequest: {
             /** Format: int64 */
             revision: number;
-            assumption_ids: string[];
+            todo_ids: string[];
         };
         PublishPlanRequest: {
             /** Format: int64 */
             revision: number;
         };
         PlanningState: {
+            /** @description Whether the current unpublished draft passes integrity checks, has no pending blocking TODOs and has no unanswered user input. Publication rechecks the revision and conditions. */
+            can_publish: boolean;
             /** Format: int64 */
             revision: number;
             messages: components["schemas"]["PlanningMessage"][];
             draft: components["schemas"]["PlanDraft"] | null;
-            confirmed_assumptions: string[];
+            confirmed_todos: string[];
             problems: string[];
             published: components["schemas"]["PublishedPlan"] | null;
         };
@@ -1317,12 +1319,11 @@ export interface components {
             destinations: string[];
             requirements: string[];
             constraints: components["schemas"]["PlanConstraints"];
-            unresolved: string[];
             activities: components["schemas"]["PlanActivity"][];
             budget: components["schemas"]["PlanBudget"];
             lodging_needed: boolean | null;
             lodging: components["schemas"]["PlanStay"][];
-            assumptions: components["schemas"]["PlanAssumption"][];
+            todos: components["schemas"]["PlanTodo"][];
             facts: components["schemas"]["PlanFact"][];
             sources: components["schemas"]["PlanSource"][];
         };
@@ -1358,9 +1359,18 @@ export interface components {
             check_in: string;
             check_out: string;
         };
-        PlanAssumption: {
+        /** @description User action required to complete a plan. Confirmation status is derived from confirmed_todos; model-generated status cannot grant user approval. */
+        PlanTodo: {
             id: string;
-            text: string;
+            /** @enum {string} */
+            kind: "information" | "confirmation" | "conflict";
+            /** @enum {string} */
+            subject: "general" | "dates" | "participants" | "destination" | "meeting_point" | "activities" | "budget" | "transport" | "meal" | "lodging" | "sources";
+            title: string;
+            description: string;
+            /** @enum {string} */
+            status: "pending" | "resolved" | "cancelled";
+            blocks_publish: boolean;
         };
         PlanFact: {
             claim: string;
@@ -1382,7 +1392,7 @@ export interface components {
              */
             number: 1;
             plan: components["schemas"]["PlanDraft"];
-            confirmed_assumptions: string[];
+            confirmed_todos: string[];
             publisher_id: string;
             /** Format: date-time */
             published_at: string;
@@ -2122,7 +2132,7 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
-    confirmAssumptions: {
+    confirmTodos: {
         parameters: {
             query?: never;
             header?: never;
@@ -2133,7 +2143,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ConfirmAssumptionsRequest"];
+                "application/json": components["schemas"]["ConfirmTodosRequest"];
             };
         };
         responses: {
@@ -2461,7 +2471,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Stale revision or an unconfirmed plan assumption */
+            /** @description Stale revision or a pending blocking TODO */
             409: {
                 headers: {
                     [name: string]: unknown;
