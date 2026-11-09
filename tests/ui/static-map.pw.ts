@@ -1,4 +1,4 @@
-import { mkdir } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 import { deflateSync } from 'node:zlib'
 import type { Locator, Page, Route } from '@playwright/test'
 import type { components } from '../../src/api/openapi'
@@ -125,6 +125,30 @@ async function showFirst(map: Locator) {
   await expect.poll(() => image.evaluate((node) => (node as HTMLImageElement).naturalWidth)).toBe(800)
   return image
 }
+
+test('production image policy permits map previews and replacement images', async ({ page, maps }) => {
+  const headers = await readFile(new URL('../../deploy/web/security-headers.conf', import.meta.url), 'utf8')
+  const policy = /add_header Content-Security-Policy "([^"]+)" always;/.exec(headers)?.[1]
+  const imagePolicy = policy?.split(';').find((directive) => directive.trim().startsWith('img-src '))?.trim()
+  expect(imagePolicy, 'Load the actual Web deployment image policy').toBeTruthy()
+  const blockedImages: string[] = []
+  page.on('console', (message) => {
+    if (message.type() === 'error' && message.text().includes('img-src')) blockedImages.push(message.text())
+  })
+  await page.route((url) => url.pathname === '/trips/' + tripA.id, async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': imagePolicy! } })
+  })
+  const map = await openMap(page)
+  const image = await showFirst(map)
+  await expect(image).toHaveAttribute('src', /^blob:/)
+  const previousImage = await image.getAttribute('src')
+  await map.getByRole('button', { name: 'Zoom out', exact: true }).click()
+  await expect(image).not.toHaveAttribute('src', previousImage!)
+  await expect.poll(() => image.evaluate((node) => (node as HTMLImageElement).naturalWidth)).toBe(800)
+  expect(maps.requests).toHaveLength(2)
+  expect(blockedImages).toEqual([])
+})
 
 test('map waits for an explicit result selection and uses the searched coordinates with Bearer authentication', async ({ page, maps }) => {
   const map = await openMap(page)
