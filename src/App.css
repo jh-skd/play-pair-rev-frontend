@@ -177,14 +177,7 @@
 .constraint-list .meta-row { padding-top: 8px; border-top: 1px solid #eceee9; }
 .lodging-line span:last-child { max-width: 65%; }
 .muted-copy { color: #687369; font-size: 12px; line-height: 1.7; }
-.assumptions-list { display: grid; gap: 8px; }
-.assumption-row { position: relative; display: flex; align-items: flex-start; gap: 9px; min-height: 44px; padding: 11px; border: 1px solid #d4dbd2; border-radius: 6px; color: #4f5b51; font-size: 13px; line-height: 1.6; cursor: pointer; }
-.assumption-row:hover { border-color: #bdcdbf; background: #fafbf8; }
-.assumption-row input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .custom-check { width: 20px; height: 20px; display: grid; flex: none; place-items: center; margin-top: 1px; border: 1px solid #7f8b80; border-radius: 4px; color: transparent; background: #fff; }
-.assumption-row.checked .custom-check { border-color: #62836a; color: #fff; background: #62836a; }
-.assumption-row input:focus-visible + .custom-check { outline: 2px solid #789f7e; outline-offset: 2px; }
-.assumption-row input:disabled { cursor: default; }
 .fact-list { display: grid; gap: 11px; }
 .fact-row { display: grid; grid-template-columns: 18px minmax(0,1fr) auto; align-items: start; gap: 8px; }
 .fact-row > span { color: #83937e; }

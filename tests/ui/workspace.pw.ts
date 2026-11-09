@@ -31,8 +31,8 @@ test('trip tools follow the real draft and preview each stop before returning to
   await expect(page.getByRole('term').filter({ hasText: '目的地' })).toHaveCount(0)
   await page.getByRole('button', { name: '地点总览' }).click()
   const tools = page.getByRole('complementary', { name: '出行规划工具' })
-  await expect(tools.getByText('西湖', { exact: true })).toBeVisible()
-  await expect(tools.getByText('杭州老街', { exact: true })).toBeVisible()
+  await expect(tools.locator('.trip-place-item').getByText('西湖', { exact: true })).toBeVisible()
+  await expect(tools.locator('.trip-place-item').getByText('杭州老街', { exact: true })).toBeVisible()
   await expect(page.getByText('还没有确定的地点安排。')).toHaveCount(0)
 
   await page.getByRole('button', { name: '行程预览' }).click()
@@ -51,10 +51,10 @@ test('trip tools follow the real draft and preview each stop before returning to
   await player.getByRole('button', { name: '返回行程总览' }).click()
   await expect(player).toHaveCount(0)
 
-  await page.getByRole('button', { name: '查看完整计划与假设' }).click()
+  await page.getByRole('button', { name: '查看完整计划与待办' }).click()
   await expect(page.getByRole('region', { name: '计划' }).getByRole('heading', { name: '杭州两日出行' })).toBeVisible()
   await page.getByRole('button', { name: '返回聊天' }).click()
-  await expect(page.getByRole('button', { name: '查看完整计划与假设' })).toBeFocused()
+  await expect(page.getByRole('button', { name: '查看完整计划与待办' })).toBeFocused()
   expect(mockApi.count('POST', '/trips/trip-a/messages')).toBe(0)
 })
 
@@ -154,22 +154,22 @@ for (const scenario of [{ name: 'successful', status: 200 }, { name: 'unauthoriz
 }
 
 test('A delayed assumption confirmation cannot replace B', async ({ page, mockApi }) => {
-  const pending = mockApi.hold('PUT', '/trips/trip-a/assumptions')
+  const pending = mockApi.hold('PUT', '/trips/trip-a/todos/confirmations')
   await openTrip(page)
-  await page.getByRole('button', { name: '查看完整计划与假设' }).click()
+  await page.getByRole('button', { name: '查看完整计划与待办' }).click()
   // This checkbox is server-controlled and must stay unchecked until confirmation returns.
   await page.getByRole('checkbox', { name: '周六上午九点可以到达' }).click()
   const request = await pending.requested
-  expect(request.request().postDataJSON()).toEqual({ revision: 1, assumption_ids: ['arrival'] })
+  expect(request.request().postDataJSON()).toEqual({ revision: 1, todo_ids: ['arrival'] })
   await page.getByRole('navigation', { name: '我的群聊' }).getByRole('link').filter({ hasText: tripB.idea }).click()
   await expect(page.getByRole('heading', { level: 1, name: tripB.idea })).toBeVisible()
-  const response = page.waitForResponse((item) => item.url().endsWith('/api/trips/trip-a/assumptions'))
-  await pending.respond(makePlanning(tripA, { revision: 99, confirmed_assumptions: ['arrival'] }))
+  const response = page.waitForResponse((item) => item.url().endsWith('/api/trips/trip-a/todos/confirmations'))
+  await pending.respond(makePlanning(tripA, { revision: 99, confirmed_todos: ['arrival'] }))
   await (await response).finished()
   await settleBrowser(page)
   await expect(page.getByRole('heading', { level: 1, name: tripB.idea })).toBeVisible()
   await expect(page.getByText('B 的讨论记录', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: '查看完整计划与假设' }).click()
+  await page.getByRole('button', { name: '查看完整计划与待办' }).click()
   await expect(page.getByRole('checkbox', { name: '周六上午九点可以到达' })).not.toBeChecked()
   await expect(page.getByRole('checkbox', { name: '周六上午九点可以到达' })).toBeEnabled()
 })
@@ -257,7 +257,7 @@ test('Creating a trip cannot be dismissed while its request is pending', async (
 
 test('The plan opens from the workbench and returns to the chat; only secondary plan details collapse', async ({ page }) => {
   await openTrip(page)
-  await page.getByRole('button', { name: '查看完整计划与假设' }).click()
+  await page.getByRole('button', { name: '查看完整计划与待办' }).click()
   await expect(page.getByRole('region', { name: '计划' })).toBeVisible()
   await expect(page.locator('#discussion-panel')).toBeHidden()
   await expect(page.getByRole('button', { name: '返回聊天' })).toBeFocused()
@@ -268,7 +268,7 @@ test('The plan opens from the workbench and returns to the chat; only secondary 
   await expect(page.getByText('景区营业时间需要再次核实', { exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: '硬性边界', exact: true })).toBeHidden()
   await expect(page.getByRole('heading', { name: '信息依据', exact: true })).toBeHidden()
-  await expect(page.getByRole('button', { name: '发布 V1' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: '发布初步方案' })).toBeDisabled()
   const summary = details.locator('summary')
   await summary.focus()
   await summary.press('Enter')
@@ -287,7 +287,7 @@ for (const width of [1440, 390, 320]) {
   test('Plan layout has no horizontal overflow at ' + width + 'px and captures the release area', async ({ page }) => {
     await page.setViewportSize({ width, height: width > 1000 ? 1000 : 844 })
     await openTrip(page)
-    await page.getByRole('button', { name: '查看完整计划与假设' }).click()
+    await page.getByRole('button', { name: '查看完整计划与待办' }).click()
     await expect(page.getByRole('heading', { name: '行程安排', exact: true })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     await mkdir('output/playwright', { recursive: true })
@@ -297,7 +297,7 @@ for (const width of [1440, 390, 320]) {
     await expect(details).toHaveAttribute('open', '')
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     await page.locator('.publish-row').scrollIntoViewIfNeeded()
-    await expect(page.getByRole('button', { name: '发布 V1' })).toBeInViewport()
+    await expect(page.getByRole('button', { name: '发布初步方案' })).toBeInViewport()
     await page.screenshot({ path: 'output/playwright/plan-' + width + '-expanded-bottom.png', fullPage: false })
   })
 }
@@ -375,13 +375,12 @@ test('the workbench resizes by drag and keyboard and remembers its width', async
   await expect.poll(width).toBe(260)
 })
 
-test('chat tools sit above the input; unavailable tools say so instead of faking it', async ({ page, mockApi }) => {
+test('chat tools sit above the input and prepare a message without sending it', async ({ page, mockApi }) => {
   await openTrip(page)
   const toolbar = page.getByRole('toolbar', { name: '聊天工具' })
-  await toolbar.getByRole('button', { name: '群相册' }).click()
-  await expect(page.getByRole('status').filter({ hasText: '群相册暂未开放' })).toBeVisible()
-  await toolbar.getByRole('button', { name: '发起投票' }).click()
-  await expect(page.getByRole('status').filter({ hasText: '投票暂未开放' })).toBeVisible()
+  await toolbar.getByRole('button', { name: '补充预算' }).click()
+  await expect(page.getByRole('textbox', { name: '继续讨论群聊' })).toHaveValue('这次出行的预算是：')
+  await page.getByRole('textbox', { name: '继续讨论群聊' }).clear()
   await toolbar.getByRole('button', { name: '添加地点' }).click()
   await expect(page.getByRole('textbox', { name: '继续讨论群聊' })).toBeFocused()
   await expect(page.getByRole('textbox', { name: '继续讨论群聊' })).toHaveValue('我想添加一个地点：')

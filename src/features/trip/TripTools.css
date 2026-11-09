@@ -12,20 +12,8 @@
 .trip-tools-heading > span { color:#93a98c; font-size:10px; font-weight:700; letter-spacing:1.3px; }
 .trip-tools-heading h2 { margin:12px 0 7px; color:#4e6b4c; font-size:18px; line-height:1.4; }
 .trip-tools-heading p { margin:0 0 21px; color:#8c9d85; font-size:11px; line-height:1.7; }
-.trip-sketch-map { position:relative; height:300px; overflow:hidden; border:1px solid #dfe9da; border-radius:16px; background:linear-gradient(135deg,#e7eee2,#f2f2e7 60%,#dce9df); }
-.trip-sketch-grid { position:absolute; inset:0; background:linear-gradient(20deg,transparent 46%,#fff9 47% 51%,transparent 52%),linear-gradient(113deg,transparent 35%,#fff9 36% 39%,transparent 40%),repeating-linear-gradient(0deg,transparent 0 36px,#ffffff66 37px 39px),repeating-linear-gradient(90deg,transparent 0 41px,#ffffff77 42px 44px); }
-.trip-sketch-pin { position:absolute; z-index:1; display:grid; place-items:center; width:29px; height:29px; border:2px solid #fff; border-radius:50% 50% 50% 4px; background:#759468; color:#fff; font-size:11px; font-weight:700; box-shadow:0 4px 11px #405f4170; transform:translate(-50%,-50%) rotate(-45deg); cursor:pointer; }
-.trip-sketch-pin::first-letter { transform:rotate(45deg); }
-.trip-sketch-pin.selected { background:#436d56; box-shadow:0 0 0 4px #d4e6cd; }
 .trip-map-credit { position:absolute; right:9px; bottom:9px; padding:4px 7px; border-radius:5px; background:#ffffffd9; color:#788975; font-size:10px; }
-.trip-map-empty { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; color:#829b78; text-align:center; }
-.trip-map-empty strong { color:#567252; font-size:13px; }
-.trip-map-empty span { font-size:11px; }
-.trip-selected-place,.trip-place-group,.trip-itinerary-day { margin-top:15px; padding:15px; border:1px solid #e5ebdf; border-radius:12px; background:#fffefa; }
-.trip-selected-place strong,.trip-selected-place span { display:block; }
-.trip-selected-place strong { color:#506a4d; font-size:13px; }
-.trip-selected-place span,.trip-selected-place p { color:#879682; font-size:11px; line-height:1.6; }
-.trip-selected-place p { margin:8px 0 0; }
+.trip-place-group,.trip-itinerary-day { margin-top:15px; padding:15px; border:1px solid #e5ebdf; border-radius:12px; background:#fffefa; }
 .trip-tools-action { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; margin-top:18px; padding:11px 13px; border:1px solid #dbe9d4; border-radius:10px; background:#edf5e9; color:#557a4e; text-align:left; font:inherit; font-size:12px; cursor:pointer; }
 .trip-tools-action:hover { background:#e2efd9; }
 .trip-place-group h3,.trip-itinerary-day h3 { display:flex; align-items:center; justify-content:space-between; margin:0 0 12px; color:#516d51; font-size:12px; }
@@ -47,6 +35,7 @@
 .trip-itinerary-stop span { color:#91a487; }
 .trip-itinerary-stop strong { color:#577157; font-weight:600; }
 .trip-tools-empty { color:#8c9989; font-size:12px; }
+.trip-tools-schematic-note { margin:0 0 14px; color:#60715a; font-size:11px; line-height:1.65; }
 .trip-journey-dialog { width:min(950px,calc(100vw - 70px)); max-width:none; max-height:calc(100vh - 60px); margin:auto; padding:0; overflow:hidden; border:1px solid #f0f6ec; border-radius:24px; background:#fbfcf8; box-shadow:0 24px 90px #1b343d6b; }
 .trip-journey-dialog::backdrop { background:#2236329c; backdrop-filter:blur(8px); }
 .trip-journey-sky { position:relative; padding:26px 32px 20px; color:#466359; background:linear-gradient(120deg,#d9ece5,#f5ebce); transition:background .6s; }

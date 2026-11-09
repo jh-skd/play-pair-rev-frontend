@@ -377,6 +377,50 @@ paths:
           $ref: '#/components/responses/Error'
         default:
           $ref: '#/components/responses/Error'
+  /maps/static:
+    post:
+      operationId: renderStaticMap
+      summary: Render a static map of a bounded GCJ-02 viewport
+      description: Returns a PNG for the requested center, zoom, size and up to ten markers. Stateless and read-only; does not modify a trip or plan. Requires server-side AMAP_API_KEY. Panning, zooming and place selection are client interactions.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaticMapRequest'
+      responses:
+        '200':
+          description: Static map image with GCJ-02-aligned markers; attribution is included in the image
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            X-Content-Type-Options:
+              schema:
+                type: string
+                enum: [nosniff]
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/InvalidJSON'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
   /trips:
     post:
       operationId: createTrip
@@ -553,12 +597,12 @@ paths:
           $ref: '#/components/responses/PlanningError'
         default:
           $ref: '#/components/responses/Error'
-  /trips/{id}/assumptions:
+  /trips/{id}/todos/confirmations:
     parameters:
       - $ref: '#/components/parameters/TripID'
     put:
-      operationId: confirmAssumptions
-      summary: Replace confirmed assumption IDs
+      operationId: confirmTodos
+      summary: Replace the approved confirmation TODO IDs
       security:
         - BearerAuth: []
       requestBody:
@@ -566,7 +610,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ConfirmAssumptionsRequest'
+              $ref: '#/components/schemas/ConfirmTodosRequest'
       responses:
         '200':
           description: Planning state after confirmation
@@ -907,7 +951,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
-          description: Stale revision or an unconfirmed plan assumption
+          description: Stale revision or a pending blocking TODO
           content:
             application/json:
               schema:
@@ -1534,7 +1578,7 @@ components:
       description: Opaque session token returned by POST /sessions.
   headers:
     NoStore:
-      description: Responses containing credentials must not be cached.
+      description: Sensitive responses must not be cached.
       schema:
         type: string
         enum: [no-store]
@@ -1729,6 +1773,43 @@ components:
         source:
           type: string
           enum: [amap]
+    StaticMapMarker:
+      type: object
+      additionalProperties: false
+      required: [coordinate]
+      properties:
+        coordinate:
+          $ref: '#/components/schemas/GeoCoordinate'
+        label:
+          type: string
+          minLength: 1
+          maxLength: 1
+          pattern: '^[0-9A-Z一-鿿]$'
+          description: 'Optional label supported by Amap: one digit, uppercase ASCII letter or Han character.'
+    StaticMapRequest:
+      type: object
+      additionalProperties: false
+      required: [center, zoom, width, height]
+      properties:
+        center:
+          $ref: '#/components/schemas/GeoCoordinate'
+        zoom:
+          type: integer
+          minimum: 1
+          maximum: 17
+        width:
+          type: integer
+          minimum: 320
+          maximum: 1024
+        height:
+          type: integer
+          minimum: 320
+          maximum: 1024
+        markers:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/StaticMapMarker'
     PoWChallengeRequest:
       type: object
       additionalProperties: false
@@ -1921,7 +2002,7 @@ components:
     SharedPlan:
       type: object
       additionalProperties: false
-      required: [trip_id, revision, plan, confirmed_assumptions, editor_id, updated_at]
+      required: [trip_id, revision, plan, confirmed_todos, editor_id, updated_at]
       properties:
         trip_id:
           type: string
@@ -1931,7 +2012,7 @@ components:
           minimum: 1
         plan:
           $ref: '#/components/schemas/PlanDraft'
-        confirmed_assumptions:
+        confirmed_todos:
           type: array
           items:
             type: string
@@ -1944,7 +2025,7 @@ components:
     SaveSharedPlanRequest:
       type: object
       additionalProperties: false
-      required: [revision, plan, confirmed_assumptions]
+      required: [revision, plan, confirmed_todos]
       properties:
         revision:
           type: integer
@@ -1952,9 +2033,9 @@ components:
           minimum: 1
         plan:
           $ref: '#/components/schemas/PlanDraft'
-        confirmed_assumptions:
+        confirmed_todos:
           type: array
-          maxItems: 100
+          maxItems: 200
           items:
             type: string
 
@@ -2216,7 +2297,7 @@ components:
     PlanProposal:
       type: object
       additionalProperties: false
-      required: [id, author_id, status, source, plan, confirmed_assumptions, problems, created_at, updated_at]
+      required: [id, author_id, status, source, plan, confirmed_todos, problems, created_at, updated_at]
       properties:
         id:
           type: string
@@ -2228,7 +2309,7 @@ components:
           $ref: '#/components/schemas/PlanProposalSource'
         plan:
           $ref: '#/components/schemas/PlanDraft'
-        confirmed_assumptions:
+        confirmed_todos:
           type: array
           items:
             type: string
@@ -2249,13 +2330,13 @@ components:
     CreatePlanProposalRequest:
       type: object
       additionalProperties: false
-      required: [plan, confirmed_assumptions]
+      required: [plan, confirmed_todos]
       properties:
         plan:
           $ref: '#/components/schemas/PlanDraft'
-        confirmed_assumptions:
+        confirmed_todos:
           type: array
-          maxItems: 100
+          maxItems: 200
           items:
             type: string
     PlanAssistantRequest:
@@ -2602,18 +2683,18 @@ components:
           maxLength: 4000
         pow:
           $ref: '#/components/schemas/PoWProof'
-    ConfirmAssumptionsRequest:
+    ConfirmTodosRequest:
       type: object
       additionalProperties: false
-      required: [revision, assumption_ids]
+      required: [revision, todo_ids]
       properties:
         revision:
           type: integer
           format: int64
           minimum: 1
-        assumption_ids:
+        todo_ids:
           type: array
-          maxItems: 100
+          maxItems: 200
           items:
             type: string
     PublishPlanRequest:
@@ -2628,8 +2709,11 @@ components:
     PlanningState:
       type: object
       additionalProperties: false
-      required: [revision, messages, draft, confirmed_assumptions, problems, published]
+      required: [revision, messages, draft, confirmed_todos, problems, published, can_publish]
       properties:
+        can_publish:
+          type: boolean
+          description: Whether the current unpublished draft passes integrity checks, has no pending blocking TODOs and has no unanswered user input. Publication rechecks the revision and conditions.
         revision:
           type: integer
           format: int64
@@ -2642,7 +2726,7 @@ components:
           nullable: true
           allOf:
             - $ref: '#/components/schemas/PlanDraft'
-        confirmed_assumptions:
+        confirmed_todos:
           type: array
           items:
             type: string
@@ -2667,7 +2751,7 @@ components:
     PlanDraft:
       type: object
       additionalProperties: false
-      required: [title, timezone, start_date, end_date, participants, destinations, requirements, constraints, unresolved, activities, budget, lodging_needed, lodging, assumptions, facts, sources]
+      required: [title, timezone, start_date, end_date, participants, destinations, requirements, constraints, activities, budget, lodging_needed, lodging, todos, facts, sources]
       properties:
         title:
           type: string
@@ -2691,10 +2775,6 @@ components:
             type: string
         constraints:
           $ref: '#/components/schemas/PlanConstraints'
-        unresolved:
-          type: array
-          items:
-            type: string
         activities:
           type: array
           items:
@@ -2708,10 +2788,11 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PlanStay'
-        assumptions:
+        todos:
           type: array
+          maxItems: 200
           items:
-            $ref: '#/components/schemas/PlanAssumption'
+            $ref: '#/components/schemas/PlanTodo'
         facts:
           type: array
           items:
@@ -2789,15 +2870,32 @@ components:
           type: string
         check_out:
           type: string
-    PlanAssumption:
+    PlanTodo:
       type: object
       additionalProperties: false
-      required: [id, text]
+      description: User action required to complete a plan. Confirmation status is derived from confirmed_todos; model-generated status cannot grant user approval.
+      required: [id, kind, subject, title, description, status, blocks_publish]
       properties:
         id:
           type: string
-        text:
+          minLength: 1
+        kind:
           type: string
+          enum: [information, confirmation, conflict]
+        subject:
+          type: string
+          enum: [general, dates, participants, destination, meeting_point, activities, budget, transport, meal, lodging, sources]
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+        status:
+          type: string
+          enum: [pending, resolved, cancelled]
+        blocks_publish:
+          type: boolean
     PlanFact:
       type: object
       additionalProperties: false
@@ -2830,7 +2928,7 @@ components:
     PublishedPlan:
       type: object
       additionalProperties: false
-      required: [number, plan, confirmed_assumptions, publisher_id, published_at]
+      required: [number, plan, confirmed_todos, publisher_id, published_at]
       properties:
         number:
           type: integer
@@ -2838,7 +2936,7 @@ components:
           enum: [1]
         plan:
           $ref: '#/components/schemas/PlanDraft'
-        confirmed_assumptions:
+        confirmed_todos:
           type: array
           items:
             type: string

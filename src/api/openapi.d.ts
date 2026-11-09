@@ -235,6 +235,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/maps/static": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Render a static map of a bounded GCJ-02 viewport
+         * @description Returns a PNG for the requested center, zoom, size and up to ten markers. Stateless and read-only; does not modify a trip or plan. Requires server-side AMAP_API_KEY. Panning, zooming and place selection are client interactions.
+         */
+        post: operations["renderStaticMap"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/trips": {
         parameters: {
             query?: never;
@@ -335,7 +355,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/trips/{id}/assumptions": {
+    "/trips/{id}/todos/confirmations": {
         parameters: {
             query?: never;
             header?: never;
@@ -345,8 +365,8 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Replace confirmed assumption IDs */
-        put: operations["confirmAssumptions"];
+        /** Replace the approved confirmation TODO IDs */
+        put: operations["confirmTodos"];
         post?: never;
         delete?: never;
         options?: never;
@@ -868,6 +888,18 @@ export interface components {
             /** @enum {string} */
             source: "amap";
         };
+        StaticMapMarker: {
+            coordinate: components["schemas"]["GeoCoordinate"];
+            /** @description Optional label supported by Amap: one digit, uppercase ASCII letter or Han character. */
+            label?: string;
+        };
+        StaticMapRequest: {
+            center: components["schemas"]["GeoCoordinate"];
+            zoom: number;
+            width: number;
+            height: number;
+            markers?: components["schemas"]["StaticMapMarker"][];
+        };
         PoWChallengeRequest: {
             /** @enum {string} */
             purpose: "registration" | "ai_discussion";
@@ -955,7 +987,7 @@ export interface components {
             /** Format: int64 */
             revision: number;
             plan: components["schemas"]["PlanDraft"];
-            confirmed_assumptions: string[];
+            confirmed_todos: string[];
             editor_id: string;
             /** Format: date-time */
             updated_at: string;
@@ -964,7 +996,7 @@ export interface components {
             /** Format: int64 */
             revision: number;
             plan: components["schemas"]["PlanDraft"];
-            confirmed_assumptions: string[];
+            confirmed_todos: string[];
         };
         /** @enum {string} */
         DiscussionReferenceType: "candidate" | "proposal" | "revision";
@@ -1095,7 +1127,7 @@ export interface components {
             status: components["schemas"]["PlanProposalStatus"];
             source: components["schemas"]["PlanProposalSource"];
             plan: components["schemas"]["PlanDraft"];
-            confirmed_assumptions: string[];
+            confirmed_todos: string[];
             problems: string[];
             /** Format: int64 */
             applied_revision?: number;
@@ -1106,7 +1138,7 @@ export interface components {
         };
         CreatePlanProposalRequest: {
             plan: components["schemas"]["PlanDraft"];
-            confirmed_assumptions: string[];
+            confirmed_todos: string[];
         };
         PlanAssistantRequest: {
             instruction: string;
@@ -1251,21 +1283,23 @@ export interface components {
             message: string;
             pow?: components["schemas"]["PoWProof"];
         };
-        ConfirmAssumptionsRequest: {
+        ConfirmTodosRequest: {
             /** Format: int64 */
             revision: number;
-            assumption_ids: string[];
+            todo_ids: string[];
         };
         PublishPlanRequest: {
             /** Format: int64 */
             revision: number;
         };
         PlanningState: {
+            /** @description Whether the current unpublished draft passes integrity checks, has no pending blocking TODOs and has no unanswered user input. Publication rechecks the revision and conditions. */
+            can_publish: boolean;
             /** Format: int64 */
             revision: number;
             messages: components["schemas"]["PlanningMessage"][];
             draft: components["schemas"]["PlanDraft"] | null;
-            confirmed_assumptions: string[];
+            confirmed_todos: string[];
             problems: string[];
             published: components["schemas"]["PublishedPlan"] | null;
         };
@@ -1285,12 +1319,11 @@ export interface components {
             destinations: string[];
             requirements: string[];
             constraints: components["schemas"]["PlanConstraints"];
-            unresolved: string[];
             activities: components["schemas"]["PlanActivity"][];
             budget: components["schemas"]["PlanBudget"];
             lodging_needed: boolean | null;
             lodging: components["schemas"]["PlanStay"][];
-            assumptions: components["schemas"]["PlanAssumption"][];
+            todos: components["schemas"]["PlanTodo"][];
             facts: components["schemas"]["PlanFact"][];
             sources: components["schemas"]["PlanSource"][];
         };
@@ -1326,9 +1359,18 @@ export interface components {
             check_in: string;
             check_out: string;
         };
-        PlanAssumption: {
+        /** @description User action required to complete a plan. Confirmation status is derived from confirmed_todos; model-generated status cannot grant user approval. */
+        PlanTodo: {
             id: string;
-            text: string;
+            /** @enum {string} */
+            kind: "information" | "confirmation" | "conflict";
+            /** @enum {string} */
+            subject: "general" | "dates" | "participants" | "destination" | "meeting_point" | "activities" | "budget" | "transport" | "meal" | "lodging" | "sources";
+            title: string;
+            description: string;
+            /** @enum {string} */
+            status: "pending" | "resolved" | "cancelled";
+            blocks_publish: boolean;
         };
         PlanFact: {
             claim: string;
@@ -1350,7 +1392,7 @@ export interface components {
              */
             number: 1;
             plan: components["schemas"]["PlanDraft"];
-            confirmed_assumptions: string[];
+            confirmed_todos: string[];
             publisher_id: string;
             /** Format: date-time */
             published_at: string;
@@ -1488,7 +1530,7 @@ export interface components {
         };
     };
     headers: {
-        /** @description Responses containing credentials must not be cached. */
+        /** @description Sensitive responses must not be cached. */
         NoStore: "no-store";
     };
     pathItems: never;
@@ -1879,6 +1921,40 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    renderStaticMap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaticMapRequest"];
+            };
+        };
+        responses: {
+            /** @description Static map image with GCJ-02-aligned markers; attribution is included in the image */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    "X-Content-Type-Options"?: "nosniff";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                };
+            };
+            400: components["responses"]["InvalidJSON"];
+            401: components["responses"]["Unauthenticated"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Error"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
     listTrips: {
         parameters: {
             query?: {
@@ -2056,7 +2132,7 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
-    confirmAssumptions: {
+    confirmTodos: {
         parameters: {
             query?: never;
             header?: never;
@@ -2067,7 +2143,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ConfirmAssumptionsRequest"];
+                "application/json": components["schemas"]["ConfirmTodosRequest"];
             };
         };
         responses: {
@@ -2395,7 +2471,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Stale revision or an unconfirmed plan assumption */
+            /** @description Stale revision or a pending blocking TODO */
             409: {
                 headers: {
                     [name: string]: unknown;

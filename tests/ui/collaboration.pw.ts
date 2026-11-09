@@ -9,25 +9,32 @@ function seedFriendTrip(mockApi: MockApi, joined: boolean) {
   if (joined) mockApi.trips.set(friendTrip.id, friendTrip)
   else mockApi.joinable.set(friendTrip.id, friendTrip)
   mockApi.shared.set(friendTrip.id, {
-    trip_id: friendTrip.id, revision: friendTrip.revision, plan: makeV1('成都'), confirmed_assumptions: ['arrival'],
+    trip_id: friendTrip.id, revision: friendTrip.revision, plan: makeV1('成都'), confirmed_todos: ['arrival'],
     editor_id: friendTrip.owner_id, updated_at: '2026-10-20T08:00:00Z',
   })
   mockApi.invitations.set(inviteToken, { id: 'inv-f', tripId: friendTrip.id })
 }
 
-test('unpublished trips offer no invitations and never read the shared plan', async ({ page, mockApi }) => {
+test('unpublished trips explain invitation prerequisites without creating an invite or reading the shared plan', async ({ page, mockApi }) => {
   await page.goto('/trips/' + tripA.id)
   await expect(page.getByRole('textbox', { name: '继续讨论群聊' })).toBeEnabled()
-  await expect(page.getByRole('button', { name: '邀请朋友' })).toHaveCount(0)
+  await page.getByRole('button', { name: '邀请朋友' }).click()
+  const dialog = page.getByRole('dialog', { name: '邀请朋友加入' })
+  await expect(dialog.getByText('先发布初步方案，再邀请朋友')).toBeVisible()
+  await expect(dialog.getByRole('button', { name: '生成行程邀请' })).toBeDisabled()
+  expect(mockApi.count('POST', '/trips/trip-a/invitations')).toBe(0)
+  await dialog.getByRole('button', { name: '查看计划并发布' }).click()
+  await expect(page.getByRole('region', { name: '计划', exact: true })).toBeVisible()
   expect(mockApi.count('GET', '/trips/trip-a/shared-plan')).toBe(0)
 })
 
 test('owner creates a one-time-visible invite link and revokes it', async ({ page, mockApi }) => {
   publishTrip(mockApi, tripA)
   await page.goto('/trips/' + tripA.id)
-  await expect(page.getByText('V1 已发布，AI 讨论已结束', { exact: false })).toBeVisible()
+  await expect(page.getByText('初步方案已发布', { exact: false }).first()).toBeVisible()
   await page.getByRole('button', { name: '邀请朋友' }).click()
   const dialog = page.getByRole('dialog', { name: '邀请朋友加入' })
+  await dialog.getByText('邀请说明', { exact: true }).click()
   await expect(dialog.getByText('每条行程邀请 7 天内有效，可以多人使用。')).toBeVisible()
   await dialog.getByRole('button', { name: '生成行程邀请' }).click()
   const link = dialog.getByRole('textbox', { name: '邀请链接' })
@@ -42,16 +49,21 @@ test('owner creates a one-time-visible invite link and revokes it', async ({ pag
   await expect(page.getByRole('button', { name: '邀请朋友' })).toBeFocused()
 })
 
-test('a signed-in friend previews V1, joins, and only sees the shared plan', async ({ page, mockApi }) => {
+test('a signed-in friend previews the initial plan, joins, and only sees the shared plan', async ({ page, mockApi }) => {
   seedFriendTrip(mockApi, false)
   await page.goto('/invite/' + inviteToken)
   await expect(page.getByRole('heading', { level: 1, name: '成都两日出行' })).toBeVisible()
   await expect(page.getByText('预览只读。加入前不会看到发起人的私人讨论。')).toBeVisible()
+  await expect(page.getByRole('button', { name: '先看行程安排' })).toBeVisible()
+  expect(mockApi.count('POST', `/invitations/${inviteToken}/accept`)).toBe(0)
   await page.getByRole('button', { name: '同意并加入' }).click()
 
   await expect(page).toHaveURL(/\/trips\/trip-f$/)
+  const success = page.getByRole('dialog', { name: '已加入这次相聚' })
+  await expect(success).toBeVisible()
+  await expect(success.getByRole('button', { name: '查看行程' })).toBeFocused()
+  await success.getByRole('button', { name: '查看行程' }).click()
   await expect(page.getByText('你是这次出行的成员')).toBeVisible()
-  await expect(page.getByRole('status').filter({ hasText: '已加入这次出行。' })).toBeVisible()
   await expect(page.getByRole('heading', { level: 2, name: '成都两日出行' })).toBeVisible()
   await expect(page.getByRole('link', { name: /F 朋友的成都行/ })).toBeVisible()
   expect(mockApi.calls.find((call) => call.path === `/invitations/${inviteToken}/accept`)?.body).toEqual({})
@@ -62,6 +74,40 @@ test('a signed-in friend previews V1, joins, and only sees the shared plan', asy
 test('an expired or revoked invite explains itself', async ({ page }) => {
   await page.goto('/invite/' + 'z'.repeat(43))
   await expect(page.getByRole('alert')).toContainText('这条行程邀请无效、已过期或已被撤销。')
+})
+
+test('a failed acceptance keeps the preview and never reports joining success', async ({ page, mockApi }) => {
+  seedFriendTrip(mockApi, false)
+  mockApi.on('POST', `/invitations/${inviteToken}/accept`, (route) => route.fulfill({ status: 503, json: { error: 'dependency_unavailable' } }))
+  await page.goto('/invite/' + inviteToken)
+  await page.getByRole('button', { name: '同意并加入' }).click()
+  await expect(page.getByRole('alert')).not.toHaveText('')
+  await expect(page).toHaveURL(new RegExp(`/invite/${inviteToken}$`))
+  await expect(page.getByRole('dialog', { name: '已加入这次相聚' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '同意并加入' })).toBeEnabled()
+  expect(mockApi.count('POST', `/invitations/${inviteToken}/accept`)).toBe(1)
+})
+
+test('joining stays explicit and pending until the accept request succeeds', async ({ page, mockApi }) => {
+  seedFriendTrip(mockApi, false)
+  const pending = mockApi.hold('POST', `/invitations/${inviteToken}/accept`)
+  await page.goto('/invite/' + inviteToken)
+  await page.getByRole('button', { name: '先看行程安排' }).click()
+  await expect(page.locator('#invite-plan-preview')).toBeFocused()
+  expect(mockApi.count('POST', `/invitations/${inviteToken}/accept`)).toBe(0)
+  await page.getByRole('button', { name: '同意并加入' }).click()
+  await pending.requested
+  await expect(page.getByRole('button', { name: '正在加入…' })).toBeDisabled()
+  await expect(page.getByRole('dialog', { name: '已加入这次相聚' })).toHaveCount(0)
+  expect(mockApi.count('POST', `/invitations/${inviteToken}/accept`)).toBe(1)
+  mockApi.trips.set(friendTrip.id, friendTrip)
+  mockApi.joinable.delete(friendTrip.id)
+  await pending.respond({ trip_id: friendTrip.id })
+  const success = page.getByRole('dialog', { name: '已加入这次相聚' })
+  await expect(success).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(success).toHaveCount(0)
+  await expect(page).toHaveURL(/\/trips\/trip-f$/)
 })
 
 test('a signed-out visitor previews first and returns to the invite after signing in', async ({ page, mockApi }) => {
@@ -87,7 +133,7 @@ test('home accepts a pasted invite link and rejects other text', async ({ page }
   const field = page.getByRole('textbox', { name: '通过行程邀请加入' })
   await field.fill('hello')
   await page.getByRole('button', { name: '查看邀请' }).click()
-  await expect(page.getByRole('alert')).toHaveText('没有识别出行程邀请，请粘贴完整的邀请链接。')
+  await expect(page.getByRole('alert')).toHaveText('没有识别出行程邀请，请粘贴完整的邀请码或邀请链接。')
   await field.fill(`  https://playpair.example/#/invite/${inviteToken}  `)
   await page.getByRole('button', { name: '查看邀请' }).click()
   await expect(page).toHaveURL(new RegExp(`/invite/${inviteToken}$`))
@@ -123,9 +169,9 @@ test('a member edits the current plan with local checks before saving', async ({
   await expect(page.getByRole('status').filter({ hasText: '已保存为修订 5。' })).toBeVisible()
   await expect(page.getByRole('heading', { level: 2, name: '成都慢游' })).toBeVisible()
   await expect(page.getByText('你更新于', { exact: false })).toBeVisible()
-  const body = mockApi.calls.find((call) => call.method === 'PUT')!.body as { revision: number; plan: ReturnType<typeof makeV1>; confirmed_assumptions: string[] }
+  const body = mockApi.calls.find((call) => call.method === 'PUT')!.body as { revision: number; plan: ReturnType<typeof makeV1>; confirmed_todos: string[] }
   expect(body.revision).toBe(4)
-  expect(body.confirmed_assumptions).toEqual(['arrival'])
+  expect(body.confirmed_todos).toEqual(['arrival'])
   expect(body.plan.requirements).toEqual(['希望安排节奏轻松一些', '晚上想看演出'])
   expect(body.plan.budget).toEqual({ currency: 'CNY', total_minor: 130000, items: [{ label: '交通与住宿', amount_minor: 90000 }, { label: '餐饮与活动', amount_minor: 40000 }] })
   expect(body.plan.activities[0].start).toBe('2026-10-24T02:00:00Z')

@@ -143,7 +143,7 @@ test('manual suggestions remain private until explicitly shared and applied in s
   await editor.getByRole('button', { name: 'Save private suggestion', exact: true }).click()
   const proposal = workspace.getByRole('article', { name: 'My weekend suggestion', exact: true })
   await expect(proposal.getByText(/Private/)).toBeVisible()
-  expect(negotiation.matching('POST', '/trips/trip-a/plan-proposals')[0].body).toMatchObject({ plan: { title: 'My weekend suggestion' }, confirmed_assumptions: ['arrival'] })
+  expect(negotiation.matching('POST', '/trips/trip-a/plan-proposals')[0].body).toMatchObject({ plan: { title: 'My weekend suggestion' }, confirmed_todos: ['arrival'] })
   expect(negotiation.count('POST', '/trips/trip-a/plan-proposals/proposal-example/confirm')).toBe(0)
   expect(negotiation.count('POST', '/trips/trip-a/plan-proposals/proposal-example/apply')).toBe(0)
   await proposal.getByRole('button', { name: 'Confirm and share suggestion', exact: true }).click()
@@ -178,9 +178,9 @@ test('AI suggestions need author confirmation and do not replace the current pla
 
 test('a private AI preview preserves recorded unchecked assumptions before and after sharing', async ({ page, negotiation }) => {
   const plan = examplePlan('AI idea with an unresolved lunch venue')
-  plan.assumptions.push({ id: 'lunch', text: 'The lunch venue can seat our whole group.' })
+  plan.todos.push({ id: 'lunch', kind: 'confirmation', subject: 'general', title: 'The lunch venue can seat our whole group.', description: '', status: 'pending', blocks_publish: true })
   negotiation.snapshots.get('trip-a')!.proposals = [exampleProposal({
-    source: 'ai', plan, confirmed_assumptions: ['arrival'], problems: ['Lunch venue is not yet confirmed.'],
+    source: 'ai', plan, confirmed_todos: ['arrival'], problems: ['Lunch venue is not yet confirmed.'],
   })]
   const workspace = await openNegotiation(page)
   await workspace.getByRole('tab', { name: 'Decisions', exact: true }).click()

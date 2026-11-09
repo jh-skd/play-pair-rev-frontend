@@ -1,0 +1,9 @@
+.message-recovery { max-height:220px; overflow:auto; padding:10px 12px; border:1px solid #dfcda7; border-radius:8px; color:#74531c; background:#fff9ed; font-size:12px; line-height:1.6; }
+.message-recovery summary { min-height:24px; font-weight:650; cursor:pointer; }
+.message-recovery > p { margin:7px 0; }
+.message-recovery ul { margin:0; padding:0; list-style:none; }
+.message-recovery li { padding:8px 0; border-top:1px solid #e8dcc4; }
+.message-recovery li p { margin:0 0 8px; white-space:pre-wrap; overflow-wrap:anywhere; }
+.message-recovery button { min-height:44px; }
+.message.pending .message-body small { display:block; margin-top:6px; color:var(--muted); font-size:12px; }
+.message.pending .message-body { border:1px dashed #a6b99a; }
