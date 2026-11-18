@@ -1,11 +1,19 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowRight, Bike, Bus, CarTaxiFront, Footprints, MapPin, Play, TrainFront, X } from 'lucide-react'
-import type { PlanDraft } from '../../domain'
+import { ArrowRight, Bike, Bus, CarTaxiFront, Cloud, CloudRain, CloudSun, Footprints, MapPin, NotebookPen, Play, RefreshCw, Snowflake, Sun, TrainFront, Trash2, Wallet, X } from 'lucide-react'
+import type { GlobalPlace, PlanDraft } from '../../domain'
 import { getStoredLocale, translate as t } from '../../i18n'
+import { api } from '../../lib/api'
+import { formatDate, formatMoney } from '../../lib/format'
+import { TripMap } from './TripMap'
+import { useTripMapLocations } from './use-trip-map'
+import { TripInspiration } from './TripInspiration'
+import { cityForLocation, countryForPlan } from './map-locations'
+import { loadTripExpenses, saveTripExpenses, type TripExpense } from './trip-expenses'
+import { loadTripNote, saveTripNote } from './trip-notes'
 import './TripTools.css'
 
-type Panel = 'map' | 'places' | 'itinerary'
+type Panel = 'map' | 'places' | 'itinerary' | 'inspiration' | 'notes'
 type Stop = { name: string; time: string; endTime: string; date: string; transport: string; description: string; x: number; y: number }
 
 function stopsFromDraft(draft: PlanDraft | null): Stop[] {
@@ -46,6 +54,13 @@ function transportIcon(value: string) {
   return <MapPin size={18} />
 }
 
+function weatherIcon(text: string) {
+  if (/雨/.test(text)) return <CloudRain size={15} aria-hidden="true" />
+  if (/雪/.test(text)) return <Snowflake size={15} aria-hidden="true" />
+  if (/云|阴/.test(text)) return <Cloud size={15} aria-hidden="true" />
+  return <Sun size={15} aria-hidden="true" />
+}
+
 function transportColor(value: string) {
   if (/地铁|轨道|火车|高铁/.test(value)) return '#7886b5'
   if (/公交|巴士/.test(value)) return '#c49863'
@@ -54,37 +69,239 @@ function transportColor(value: string) {
   return '#81a16c'
 }
 
-export function TripTools({ draft, published, problems, onOpenPlan, onSuggestPlace }: {
+export function TripTools({ tripId, token, draft, published, problems, onOpenPlan, onSuggestPlace, onUseReference }: {
+  tripId: string
+  token?: string
   draft: PlanDraft | null
   published: boolean
   problems: string[]
   onOpenPlan: () => void
   onSuggestPlace: () => void
+  onUseReference: (reference: { title: string; url: string }) => void
 }) {
   const [panel, setPanel] = useState<Panel>('map')
   const [selected, setSelected] = useState<number | null>(null)
   const [preview, setPreview] = useState(false)
+  const [note, setNote] = useState(() => loadTripNote(tripId))
+  const [noteSaved, setNoteSaved] = useState(true)
+  const [expenses, setExpenses] = useState<TripExpense[]>(() => loadTripExpenses(tripId))
+  const [expenseLabel, setExpenseLabel] = useState('')
+  const [expenseAmount, setExpenseAmount] = useState('')
+  const [weather, setWeather] = useState<Awaited<ReturnType<typeof api.getWeather>> | null>(null)
+  const [weatherBusy, setWeatherBusy] = useState(false)
+  const [weatherError, setWeatherError] = useState('')
+  const [weatherAttempt, setWeatherAttempt] = useState(0)
+  const [historyWeather, setHistoryWeather] = useState<Awaited<ReturnType<typeof api.getWeatherHistory>> | null>(null)
+  const [historyBusy, setHistoryBusy] = useState(false)
+  const destination = draft?.destinations?.[0] ?? ''
+  const tripStart = draft?.start_date ?? ''
+  const tripEnd = draft?.end_date ?? ''
+  const tripWeather = weather && tripStart && tripEnd ? weather.days.filter((day) => day.date >= tripStart && day.date <= tripEnd) : []
   const stops = stopsFromDraft(draft)
+  const mapLocations = useTripMapLocations(token, draft, tripId)
+  const pointsByStop = new Map(mapLocations.stops.map((stop) => [stop.index, stop.points]))
   const dates = [...new Set(stops.map((stop) => stop.date))]
+  const [manualTarget, setManualTarget] = useState<{ index: number; pointKey: string; label: string; city: string } | null>(null)
+  const [manualQuery, setManualQuery] = useState('')
+  const [manualResults, setManualResults] = useState<GlobalPlace[]>([])
+  const [manualBusy, setManualBusy] = useState(false)
+  const [manualLat, setManualLat] = useState('')
+  const [manualLng, setManualLng] = useState('')
+  const [manualError, setManualError] = useState('')
+  const currency = draft?.budget?.currency ?? 'CNY'
+  const expenseTotal = expenses.reduce((sum, item) => sum + item.amount, 0)
+
+  function openManualPoint(index: number, pointKey: string, label: string) {
+    const destinations = draft?.destinations ?? []
+    setManualTarget({ index, pointKey, label, city: cityForLocation(label, destinations, destinations[0] ?? '') })
+    setManualQuery(label)
+    setManualResults([])
+    setManualLat('')
+    setManualLng('')
+    setManualError('')
+  }
+
+  async function searchManualPoint() {
+    const query = manualQuery.trim()
+    if (!query || !token || !manualTarget) return
+    setManualBusy(true)
+    setManualError('')
+    try {
+      const result = await api.searchGlobalPlaces(token, query, manualTarget.city, countryForPlan(draft?.timezone ?? ''), 6)
+      setManualResults(result.places)
+      if (!result.places.length) setManualError(t('没有找到匹配地点，可以重试或直接输入坐标。'))
+    } catch {
+      setManualError(t('地点搜索暂时不可用，可以稍后重试或直接输入坐标。'))
+    } finally {
+      setManualBusy(false)
+    }
+  }
+
+  function saveManualPoint(place: GlobalPlace) {
+    if (!manualTarget) return
+    mapLocations.setManualPoint(manualTarget.index, manualTarget.pointKey, place)
+    setManualTarget(null)
+    setManualResults([])
+  }
+
+  function saveManualCoordinate() {
+    if (!manualTarget) return
+    const latitude = Number(manualLat)
+    const longitude = Number(manualLng)
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+      setManualError(t('请输入有效的纬度和经度。'))
+      return
+    }
+    saveManualPoint({
+      id: `manual:${manualTarget.pointKey}`, name: manualTarget.label, address: t('手动选点'),
+      coordinate: { latitude, longitude }, country_code: countryForPlan(draft?.timezone ?? ''), source: 'manual',
+    })
+  }
+
+  function addExpense(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const amount = Number(expenseAmount)
+    if (!expenseLabel.trim() || !Number.isFinite(amount) || amount <= 0) return
+    const next = [...expenses, { id: crypto.randomUUID(), label: expenseLabel.trim(), amount }]
+    setExpenses(next)
+    saveTripExpenses(tripId, next)
+    setExpenseLabel('')
+    setExpenseAmount('')
+  }
+
+  function removeExpense(id: string) {
+    const next = expenses.filter((item) => item.id !== id)
+    setExpenses(next)
+    saveTripExpenses(tripId, next)
+  }
+
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const index = (event as CustomEvent<number>).detail
+      if (typeof index !== 'number') return
+      setPanel('map')
+      setSelected(index)
+    }
+    window.addEventListener('playpair:select-place', handler)
+    return () => window.removeEventListener('playpair:select-place', handler)
+  }, [])
+
+  useEffect(() => {
+    if (panel !== 'notes' || !token || !destination) return
+    let active = true
+    async function load() {
+      if (!active) return
+      setWeatherBusy(true)
+      setWeatherError('')
+      try {
+        const value = await api.getWeather(token!, destination, 10)
+        if (active) setWeather(value)
+      } catch {
+        if (active) {
+          setWeather(null)
+          setWeatherError(t('天气服务暂不可用或尚未配置。'))
+        }
+      } finally {
+        if (active) setWeatherBusy(false)
+      }
+    }
+    void Promise.resolve().then(load)
+    return () => { active = false }
+  }, [panel, token, destination, weatherAttempt])
+
+  useEffect(() => {
+    if (panel !== 'notes' || !token || !destination || !tripStart || !tripEnd || !weather || tripWeather.length > 0) return
+    let active = true
+    async function loadHistory() {
+      if (!active) return
+      setHistoryBusy(true)
+      try {
+        const value = await api.getWeatherHistory(token!, destination, tripStart, tripEnd)
+        if (active) setHistoryWeather(value)
+      } catch {
+        if (active) setHistoryWeather(null)
+      } finally {
+        if (active) setHistoryBusy(false)
+      }
+    }
+    void Promise.resolve().then(loadHistory)
+    return () => { active = false }
+  }, [panel, token, destination, tripStart, tripEnd, weather, tripWeather.length])
+
+  useEffect(() => {
+    if (noteSaved) return
+    const timer = window.setTimeout(() => {
+      saveTripNote(tripId, note)
+      setNoteSaved(true)
+    }, 400)
+    return () => window.clearTimeout(timer)
+  }, [note, noteSaved, tripId])
 
   return <aside className="trip-tools" aria-label={t("出行规划工具")}>
     <nav className="trip-tools-nav" aria-label={t("规划工具分页")}>
-      {([['map', '地图'], ['places', '地点总览'], ['itinerary', '行程预览']] as const).map(([id, label]) =>
+      {([['map', '地图'], ['places', '地点总览'], ['itinerary', '行程预览'], ['inspiration', '灵感'], ['notes', '便签']] as const).map(([id, label]) =>
         <button key={id} type="button" className={panel === id ? 'active' : ''} aria-current={panel === id ? 'page' : undefined} onClick={() => setPanel(id)}>{t(label)}</button>)}
     </nav>
     <div className="trip-tools-content" key={panel}>
       {panel === 'map' && <>
-        <div className="trip-sketch-map" aria-label={t("行程地点分布示意")}>
+        {token && draft ? <TripMap draft={draft} selected={selected} onSelect={setSelected} stops={mapLocations.stops} status={mapLocations.status} pending={mapLocations.pending} destination={mapLocations.destination} retry={mapLocations.retry} /> : <div className="trip-sketch-map" aria-label={t("行程地点分布示意")}>
           <span className="trip-sketch-grid" />
           {stops.map((stop, index) => <button type="button" key={`${index}-${stop.name}`} className={`trip-sketch-pin ${selected === index ? 'selected' : ''}`} style={{ left: `${stop.x}%`, top: `${stop.y}%` }} onClick={() => setSelected(index)} aria-label={getStoredLocale() === 'en' ? `View place: ${stop.name}` : `查看地点：${stop.name}`}>{index + 1}</button>)}
           {stops.length === 0 && <div className="trip-map-empty"><MapPin size={27} /><strong>{t("从聊天开始规划")}</strong><span>{t("有了地点安排，这里会显示旅程顺序。")}</span></div>}
           <span className="trip-map-credit">{t("示意排布 · 非真实地理位置")}</span>
-        </div>
-        {selected !== null && stops[selected] && <div className="trip-selected-place"><strong>{stops[selected].name}</strong><span>{stops[selected].date} · {stops[selected].time}–{stops[selected].endTime}</span><p>{stops[selected].description}</p></div>}
+        </div>}
+        {selected !== null && stops[selected] && <div className="trip-selected-place"><strong>{stops[selected].name}</strong><span>{stops[selected].date} · {stops[selected].time}–{stops[selected].endTime}</span><p>{stops[selected].description}</p><button type="button" className="trip-selected-link" onClick={onOpenPlan}>{t('查看完整行程')}</button></div>}
         {!published && <button className="trip-tools-action" type="button" onClick={onSuggestPlace}>{t("向 AI 提议一个地点 ")}<ArrowRight size={15} /></button>}
       </>}
       {panel === 'places' && <>
-        <div className="trip-place-group"><h3>{published ? t('已发布安排') : t('草稿安排')} <span>{stops.length}</span></h3>{stops.length ? stops.map((stop, index) => <div className="trip-place-item" key={`${index}-${stop.name}`}><span>{String(index + 1).padStart(2, '0')}</span><div><strong>{stop.name}</strong><small>{stop.date} · {stop.time}</small></div></div>) : <p>{t('还没有确定的地点安排。')}</p>}</div>
+        <div className="trip-place-group"><h3>{published ? t('已发布安排') : t('草稿安排')} <span>{stops.length}</span></h3>{stops.length ? stops.map((stop, index) => {
+          const points = pointsByStop.get(index) ?? []
+          const allGeneric = points.length > 0 && points.every((point) => point.precision === 'generic')
+          const unresolvedPoints = points.filter((point) => point.precision !== 'generic' && !point.place)
+          const locatedPoints = points.filter((point) => point.place)
+          const settled = mapLocations.status !== 'loading' && mapLocations.pending === 0
+          const unresolved = settled && !allGeneric && unresolvedPoints.length > 0
+          const transit = points.length > 1 && points.every((point) => point.kind === 'transit')
+          const compound = points.length > 1 && !transit
+          const marker = (point: (typeof points)[number]) => !point.place
+            ? (point.precision === 'generic' ? '' : ' ?')
+            : point.precision === 'city' ? ` ✓(${t('城市参考')})`
+              : point.precision === 'entrance' ? ` ✓(${t('入口参考')})`
+                : point.precision === 'area' ? ` ✓(${t('区域参考')})` : ' ✓'
+          return <div className={`trip-place-item${unresolved ? ' is-unresolved' : ''}${allGeneric ? ' is-generic' : ''}`} key={`${index}-${stop.name}`}>
+            <span>{String(index + 1).padStart(2, '0')}</span>
+            <div>
+              <strong>{stop.name}</strong>
+              <small>{stop.date} · {stop.time}</small>
+              {transit && <small className="trip-place-endpoints">{points.map((point) => `${point.label}${marker(point)}`).join(' → ')}</small>}
+              {compound && <small className="trip-place-endpoints">{points.map((point) => `${point.label}${marker(point)}`).join('、')}</small>}
+              {!transit && !compound && allGeneric && <small className="trip-place-state is-neutral">{t('无需地图定位')}</small>}
+              {!transit && !compound && !allGeneric && locatedPoints[0]?.precision === 'city' && <small className="trip-place-state">{t('城市参考')}</small>}
+              {!transit && !compound && !allGeneric && locatedPoints[0]?.precision === 'entrance' && <small className="trip-place-state">{t('景区入口参考')}</small>}
+              {!transit && !compound && !allGeneric && locatedPoints[0]?.precision === 'area' && <small className="trip-place-state">{t('区域参考')}</small>}
+              {!transit && !compound && !allGeneric && locatedPoints[0]?.confirmed && <small className="trip-place-state">{t('已手动确认')}</small>}
+              {unresolved && <small className="trip-place-state">{compound ? t('部分位置待确认') : t('位置待确认')}</small>}
+            </div>
+            {unresolved && <div className="trip-place-actions">
+              <button type="button" className="trip-place-retry" aria-label={`${t('重试定位')} · ${stop.name}`} onClick={() => void mapLocations.retryStop(index)}><RefreshCw size={12} />{t('重试定位')}</button>
+              <button type="button" className="trip-place-retry" onClick={() => openManualPoint(index, unresolvedPoints[0].key, unresolvedPoints[0].label)}><MapPin size={12} />{t('手动选点')}</button>
+            </div>}
+            {manualTarget?.index === index && <div className="trip-place-manual">
+              <label>{t('搜索地点')}<input maxLength={120} value={manualQuery} onChange={(event) => { setManualQuery(event.target.value); setManualError('') }} /></label>
+              <button type="button" className="button-secondary" disabled={manualBusy || !manualQuery.trim()} onClick={() => void searchManualPoint()}>{manualBusy ? t('搜索中…') : t('搜索')}</button>
+              {manualResults.map((place) => <button type="button" className="trip-place-result" key={place.id} onClick={() => saveManualPoint(place)}><strong>{place.name}</strong><small>{place.address} · {place.source}</small></button>)}
+              <div className="trip-place-coordinates">
+                <label>{t('纬度')}<input inputMode="decimal" value={manualLat} onChange={(event) => { setManualLat(event.target.value); setManualError('') }} placeholder="43.0552" /></label>
+                <label>{t('经度')}<input inputMode="decimal" value={manualLng} onChange={(event) => { setManualLng(event.target.value); setManualError('') }} placeholder="141.3197" /></label>
+              </div>
+              <div className="negotiation-actions">
+                <button type="button" className="button-primary" onClick={saveManualCoordinate}>{t('使用坐标')}</button>
+                <button type="button" className="quiet-link" onClick={() => setManualTarget(null)}>{t('取消')}</button>
+              </div>
+              {manualError && <p className="form-error" role="alert">{manualError}</p>}
+            </div>}
+          </div>
+        }) : <p>{t('还没有确定的地点安排。')}</p>}</div>
         <div className="trip-place-group pending"><h3>{t('待确认事项')} <span>{draft?.unresolved.length ?? 0}</span></h3>{draft?.unresolved.length ? draft.unresolved.map((item, index) => <p key={`${index}-${item}`}>{item}</p>) : <p>{t('暂无待确认事项。')}</p>}</div>
         {problems.length > 0 && <button className="trip-tools-action" type="button" onClick={onOpenPlan}>{getStoredLocale() === 'en' ? `Review ${problems.length} items to resolve ` : `查看需要处理的 ${problems.length} 项 `}<ArrowRight size={15} /></button>}
       </>}
@@ -93,6 +310,43 @@ export function TripTools({ draft, published, problems, onOpenPlan, onSuggestPla
         {dates.map((date) => <div className="trip-itinerary-day" key={date}><h3>{date}</h3>{stops.filter((stop) => stop.date === date).map((stop, index) => <div className="trip-itinerary-stop" key={`${index}-${stop.name}`}><span>{stop.time}</span><strong>{stop.name}</strong></div>)}</div>)}
         {stops.length === 0 && <p className="trip-tools-empty">{t("计划中的地点会在这里按天呈现。")}</p>}
       </>}
+      {panel === 'inspiration' && <TripInspiration tripId={tripId} draft={draft} onUseReference={onUseReference} />}
+      {panel === 'notes' && <div className="trip-board">
+        <section className="trip-board-card trip-board-memo">
+          <header className="trip-board-head"><span><NotebookPen size={16} />{t('便签备忘')}</span><small>{noteSaved ? t('已保存到本机') : t('保存中…')}</small></header>
+          <p className="trip-board-hint">{t('仅保存在当前浏览器，不会同步给其他成员。')}</p>
+          <textarea className="trip-notes-input" aria-label={t('行程便签')} rows={6} maxLength={4000} value={note} onChange={(event) => { setNote(event.target.value); setNoteSaved(false) }} placeholder={t('记下想带的东西、集合地点或临时安排…')} />
+          <p className="trip-notes-count">{note.length}/4000</p>
+        </section>
+        <section className="trip-board-card">
+          <header className="trip-board-head"><span><CloudSun size={16} />{t('天气')}</span>{weather && <small>{weather.location}</small>}</header>
+          {weatherBusy && <p className="trip-board-hint">{t('正在获取目的地天气…')}</p>}
+          {!weatherBusy && weatherError && <div className="trip-weather-error"><p className="trip-board-hint">{weatherError}</p><button type="button" onClick={() => setWeatherAttempt((value) => value + 1)}>{t('重试天气')}</button></div>}
+          {!weatherBusy && weather && (!tripStart || !tripEnd) && <p className="trip-board-hint">{t('确定行程日期后显示对应的出行天气。')}</p>}
+          {!weatherBusy && weather && tripStart && tripEnd && tripWeather.length > 0 && <>
+            <ul className="trip-weather-list">{tripWeather.map((day) => <li key={day.date}><span title={day.date}>{formatDate(day.date)}</span>{weatherIcon(day.text_day)}<b>{day.temp_min}° / {day.temp_max}°</b><small>{day.text_day}{day.precip_mm > 0 ? ` · ${day.precip_mm}mm` : ''} · {day.probability_known ? `${day.precipitation_probability}%` : t('降水概率暂不可用')}</small></li>)}</ul>
+            <p className="trip-weather-source">{t('地点查询')} <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> · {t('天气预报')} <a href="https://www.met.no/" target="_blank" rel="noreferrer">MET Norway</a> · {t('降水概率')} <a href="https://wttr.in/" target="_blank" rel="noreferrer">wttr.in</a>（{t('前三天')}）</p>
+          </>}
+          {!weatherBusy && weather && tripStart && tripEnd && tripWeather.length === 0 && <>
+            {historyBusy && <p className="trip-board-hint">{t('正在获取历史同期气候参考…')}</p>}
+            {!historyBusy && historyWeather && historyWeather.days.length > 0 && <>
+              <p className="trip-weather-reference">{t('历史气候参考')}</p>
+              <ul className="trip-weather-list">{historyWeather.days.map((day) => <li key={day.date}><span title={day.date}>{formatDate(day.date)}</span>{weatherIcon(day.text_day)}<b>{day.temp_min}° / {day.temp_max}°</b><small>{day.text_day}{day.precip_mm > 0 ? ` · ${day.precip_mm}mm` : ''}</small></li>)}</ul>
+              <p className="trip-weather-source">{t('历史数据')} <a href="https://open-meteo.com/en/docs/historical-weather-api" target="_blank" rel="noreferrer">Open-Meteo Archive</a></p>
+            </>}
+          </>}
+          {!weatherBusy && !weather && !weatherError && <p className="trip-board-hint">{destination ? t('正在获取目的地天气…') : t('确定目的地后显示天气。')}</p>}
+        </section>
+        <section className="trip-board-card">
+          <header className="trip-board-head"><span><Wallet size={16} />{t('开支记录')}</span><strong>{formatMoney(Math.round(expenseTotal * 100), currency)}</strong></header>
+          {expenses.length > 0 ? <ul className="trip-expense-list">{expenses.map((item) => <li key={item.id}><span>{item.label}</span><b>{formatMoney(Math.round(item.amount * 100), currency)}</b><button type="button" aria-label={`${t('删除')} ${item.label}`} onClick={() => removeExpense(item.id)}><Trash2 size={13} /></button></li>)}</ul> : <p className="trip-board-hint">{t('还没有开支记录。')}</p>}
+          <form className="trip-expense-form" onSubmit={addExpense}>
+            <input aria-label={t('开支名称')} maxLength={60} value={expenseLabel} onChange={(event) => setExpenseLabel(event.target.value)} placeholder={t('例如：午餐')} />
+            <input aria-label={t('开支金额')} type="number" inputMode="decimal" min="0" step="0.01" value={expenseAmount} onChange={(event) => setExpenseAmount(event.target.value)} placeholder={t('金额')} />
+            <button type="submit" disabled={!expenseLabel.trim() || !(Number(expenseAmount) > 0)}>{t('添加')}</button>
+          </form>
+        </section>
+      </div>}
     </div>
     {draft && <button className="trip-tools-action trip-tools-plan-link" type="button" onClick={onOpenPlan}>{published ? t('查看已发布计划') : t('查看完整计划与假设')} <ArrowRight size={15} /></button>}
     {preview && stops.length >= 2 && draft && <JourneyPreview title={draft.title} stops={stops} onClose={() => setPreview(false)} />}
