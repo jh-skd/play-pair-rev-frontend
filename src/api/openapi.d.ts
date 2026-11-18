@@ -215,6 +215,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/places/global": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Resolve a place with city and country context (worldwide)
+         * @description Uses the keyless Photon/OpenStreetMap geocoder. Country filtering prevents same-name places in other countries. Results are cached by the backend; no key is required.
+         */
+        get: operations["searchGlobalPlaces"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/routes/walking": {
         parameters: {
             query?: never;
@@ -229,6 +249,106 @@ export interface paths {
          * @description Advice only, never modifies a trip or a plan. No route returns 404; unsupported area or provider failure returns 503.
          */
         post: operations["getWalkingRoute"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/maps/static": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Render a static map of a bounded GCJ-02 viewport
+         * @description Returns a PNG for the requested center, zoom, size and up to ten markers. Stateless and read-only; does not modify a trip or plan. Requires server-side AMAP_API_KEY. Panning, zooming and place selection are client interactions.
+         */
+        post: operations["renderStaticMap"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/media/images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search attributed destination and place images
+         * @description Returns an attributed image for a specific place or destination. Places require a Wikidata/Wikipedia match; keyword stock images are only used for destination covers and are never treated as place verification. Results do not modify a trip. Unknown places may return an empty list.
+         */
+        get: operations["searchMediaImages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/media/images/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a resolved image by opaque handle
+         * @description Public same-origin image content. Handles expire and are not guessable; the original source page is returned by searchMediaImages.
+         */
+        get: operations["getMediaImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/weather": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a short destination forecast
+         * @description Keyless clients call this backend endpoint; the server uses QWEATHER_API_HOST and QWEATHER_API_KEY. Supports global destinations including Japan. Returns up to ten daily forecasts with local dates.
+         */
+        get: operations["getWeather"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/weather/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read historical same-period climate reference
+         * @description Used only when trip dates are outside the live forecast range. Values are historical same-period weather, not a forecast.
+         */
+        get: operations["getWeatherHistory"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -270,6 +390,167 @@ export interface paths {
          * @description Returns the same metadata fields as GET /trips. Private M1 discussion and drafts remain owner-only; membership does not grant idea updates or invitation management.
          */
         get: operations["getTrip"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a trip as its owner or leave it as a member
+         * @description The owner permanently removes the trip and its plan, discussion, invitations and shared revisions. A member only leaves the trip; other members' data is untouched.
+         */
+        delete: operations["removeTrip"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips/{id}/pin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Pin a trip for the current user */
+        put: operations["pinTrip"];
+        post?: never;
+        /** Remove the current user's pin */
+        delete: operations["unpinTrip"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips/{id}/cover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        /** Read the trip cover metadata as owner or member */
+        get: operations["getTripCover"];
+        /** Save a trip cover as owner, or as a member after V1 publication */
+        put: operations["saveTripCover"];
+        post?: never;
+        /** Remove the trip cover */
+        delete: operations["deleteTripCover"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/covers/{public_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                public_id: string;
+            };
+            cookie?: never;
+        };
+        /** Read persisted cover content by opaque handle */
+        get: operations["getTripCoverContent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips/{id}/places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        /** List persisted map points for a trip */
+        get: operations["listTripPlaces"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips/{id}/places/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+                key: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Resolve and persist one stop's map point */
+        put: operations["resolveTripPlace"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips/{id}/images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        /** List persisted image bindings for a trip */
+        get: operations["listTripImages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trips/{id}/images/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+                key: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Select and persist the image bound to a trip subject */
+        put: operations["resolveTripImage"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trip-images/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** Read a bound image by opaque persistent handle */
+        get: operations["getTripImage"];
         put?: never;
         post?: never;
         delete?: never;
@@ -854,6 +1135,62 @@ export interface components {
         PlaceList: {
             places: components["schemas"]["Place"][];
         };
+        GlobalPlace: {
+            id: string;
+            name: string;
+            address: string;
+            coordinate: components["schemas"]["GeoCoordinate"];
+            country_code: string;
+            /** @description Provider identifier, for example photon, open-meteo or manual. */
+            source: string;
+        };
+        GlobalPlaceList: {
+            places: components["schemas"]["GlobalPlace"][];
+        };
+        MediaImage: {
+            id: string;
+            /** @description Same-origin content path, or an absolute https URL from a verified Wikimedia image when the image CDN is not reachable from the server. */
+            image_url: string;
+            /**
+             * Format: uri
+             * @description First-party source page for attribution and further reading.
+             */
+            source_page_url: string;
+            /** @enum {string} */
+            source: "wikimedia" | "pexels" | "pixabay";
+            /** @enum {string} */
+            match_kind: "wikidata_entity" | "wikipedia_page_image" | "commons_search" | "pexels_search" | "pixabay_search";
+            author: string;
+            license: string;
+            license_url: string;
+            title: string;
+            width: number;
+            height: number;
+            /** @description True only when the provider matched a specific place record; keyword image results are not verified. */
+            verified: boolean;
+        };
+        MediaImageList: {
+            images: components["schemas"]["MediaImage"][];
+        };
+        WeatherDay: {
+            date: string;
+            text_day: string;
+            text_night: string;
+            temp_max: number;
+            temp_min: number;
+            icon: string;
+            /** Format: double */
+            precip_mm: number;
+            precipitation_probability: number;
+            /** @description False when the keyless provider does not expose a probability for that date. */
+            probability_known: boolean;
+        };
+        WeatherForecast: {
+            location: string;
+            /** @description True for historical same-period climate reference, not a live forecast. */
+            reference?: boolean;
+            days: components["schemas"]["WeatherDay"][];
+        };
         WalkingRouteRequest: {
             origin: components["schemas"]["GeoCoordinate"];
             destination: components["schemas"]["GeoCoordinate"];
@@ -867,6 +1204,18 @@ export interface components {
             duration_seconds: number;
             /** @enum {string} */
             source: "amap";
+        };
+        StaticMapMarker: {
+            coordinate: components["schemas"]["GeoCoordinate"];
+            /** @description Optional label supported by Amap: one digit, uppercase ASCII letter or Han character. */
+            label?: string;
+        };
+        StaticMapRequest: {
+            center: components["schemas"]["GeoCoordinate"];
+            zoom: number;
+            width: number;
+            height: number;
+            markers?: components["schemas"]["StaticMapMarker"][];
         };
         PoWChallengeRequest: {
             /** @enum {string} */
@@ -1110,6 +1459,8 @@ export interface components {
         };
         PlanAssistantRequest: {
             instruction: string;
+            /** @description The author's private draft to adjust; omit to start from the current shared plan. */
+            base_proposal_id?: string;
             pow?: components["schemas"]["PoWProof"];
         };
         ApplyPlanProposalRequest: {
@@ -1225,9 +1576,143 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+            /** @description Present on list responses; pinned trips sort first for the current user. */
+            pinned?: boolean;
+            /**
+             * @description Present on list responses.
+             * @enum {string}
+             */
+            status?: "empty" | "draft" | "published";
+            /** @description Plan title when a draft or published plan exists. */
+            title?: string;
+            /** @description Present on list responses. */
+            destinations?: string[];
+            /** @description Plan start date when available. */
+            start_date?: string;
+            /** @description Plan end date when available. */
+            end_date?: string;
+            /** @description Same-origin cover content path when the trip has a persisted cover. */
+            cover_url?: string;
+            cover_source_type?: components["schemas"]["TripCoverSource"];
+            cover_source_name?: string;
+            cover_source_url?: string;
+            cover_author?: string;
+            /** @description Stable same-origin path for the persisted automatic cover, when one was already selected. */
+            auto_cover_url?: string;
+            auto_cover_source_page_url?: string;
+            auto_cover_author?: string;
+            auto_cover_license?: string;
+            auto_cover_source?: string;
         };
         TripList: {
             trips: components["schemas"]["Trip"][];
+        };
+        TripRemoval: {
+            /**
+             * @description trip means the owner deleted it; left means the member only left it.
+             * @enum {string}
+             */
+            removed: "trip" | "left";
+        };
+        TripPlace: {
+            subject_key: string;
+            label: string;
+            /** @enum {string} */
+            kind: "place" | "transit" | "generic";
+            place_id: string;
+            name: string;
+            address: string;
+            source: string;
+            country_code: string;
+            /** @description Null when the stop is unresolved; a city centre is never substituted. */
+            coordinate: components["schemas"]["GeoCoordinate"] | null;
+            /** @enum {string} */
+            precision: "exact" | "entrance" | "area" | "city" | "unresolved" | "generic";
+            /** @description True when the user explicitly chose or corrected this point. */
+            confirmed: boolean;
+            /** Format: date-time */
+            resolved_at: string;
+        };
+        TripPlaceList: {
+            places: components["schemas"]["TripPlace"][];
+        };
+        ResolveTripPlaceRequest: {
+            label: string;
+            /** @enum {string} */
+            kind: "place" | "transit" | "generic";
+            city?: string;
+            country?: string;
+            /** @description Changes when the label or its context changes; unchanged subjects are returned from storage. */
+            fingerprint: string;
+            destinations?: string[];
+            anchors?: components["schemas"]["GeoCoordinate"][];
+            /** @description Retry even when the stop was already resolved. */
+            force?: boolean;
+            manual?: components["schemas"]["ManualPlaceInput"] | null;
+        };
+        ManualPlaceInput: {
+            id: string;
+            name: string;
+            address: string;
+            source: string;
+            country_code: string;
+            coordinate: components["schemas"]["GeoCoordinate"];
+        };
+        TripImage: {
+            subject_key: string;
+            /** @enum {string} */
+            kind: "place" | "destination";
+            /** @description The subject context this image was selected for; a mismatch means the place changed. */
+            fingerprint: string;
+            /** @description Stable same-origin binding path; refreshing does not reselect. */
+            image_url: string;
+            source_page_url: string;
+            source: string;
+            author: string;
+            license: string;
+            license_url: string;
+            title: string;
+            width: number;
+            height: number;
+            verified: boolean;
+            query_text: string;
+        };
+        TripImageList: {
+            images: components["schemas"]["TripImage"][];
+        };
+        ResolveTripImageRequest: {
+            /** @enum {string} */
+            kind: "place" | "destination";
+            fingerprint: string;
+            country?: string;
+            queries: components["schemas"]["TripImageQuery"][];
+        };
+        TripImageQuery: {
+            text: string;
+            local_query?: string;
+            city?: string;
+        };
+        /** @enum {string} */
+        TripCoverSource: "self" | "third_party";
+        TripCover: {
+            /** @description Same-origin cover content path. */
+            image_url: string;
+            source_type: components["schemas"]["TripCoverSource"];
+            source_name: string;
+            source_url: string;
+            author: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        SaveTripCoverRequest: {
+            /** @description Base64 image bytes; at most 900000 decoded bytes. */
+            image_data: string;
+            /** @enum {string} */
+            content_type: "image/jpeg" | "image/png" | "image/webp";
+            source_type: components["schemas"]["TripCoverSource"];
+            source_name: string;
+            source_url?: string;
+            author?: string;
         };
         Health: {
             /** @enum {string} */
@@ -1273,6 +1758,19 @@ export interface components {
             /** @enum {string} */
             role: "user" | "assistant";
             content: string;
+            question?: components["schemas"]["PlanningQuestion"];
+        };
+        PlanningQuestion: {
+            /** @enum {string} */
+            kind: "single" | "multiple" | "date_range" | "confirm";
+            /** @enum {string} */
+            field: "dates" | "duration" | "participants" | "destinations" | "origin" | "budget" | "interests" | "confirmation";
+            title: string;
+            options: components["schemas"]["PlanningOption"][];
+        };
+        PlanningOption: {
+            label: string;
+            value: string;
         };
         PlanDraft: {
             title: string;
@@ -1488,7 +1986,7 @@ export interface components {
         };
     };
     headers: {
-        /** @description Responses containing credentials must not be cached. */
+        /** @description Sensitive responses must not be cached. */
         NoStore: "no-store";
     };
     pathItems: never;
@@ -1846,6 +2344,36 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    searchGlobalPlaces: {
+        parameters: {
+            query: {
+                query: string;
+                city?: string;
+                country?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Up to ten resolved places, or an empty list */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GlobalPlaceList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            422: components["responses"]["Error"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
     getWalkingRoute: {
         parameters: {
             query?: never;
@@ -1873,6 +2401,168 @@ export interface operations {
             404: components["responses"]["Error"];
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Error"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    renderStaticMap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaticMapRequest"];
+            };
+        };
+        responses: {
+            /** @description Static map image with GCJ-02-aligned markers; attribution is included in the image */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    "X-Content-Type-Options"?: "nosniff";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                };
+            };
+            400: components["responses"]["InvalidJSON"];
+            401: components["responses"]["Unauthenticated"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Error"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    searchMediaImages: {
+        parameters: {
+            query: {
+                query: string;
+                kind?: "place" | "destination" | "activity" | "lodging";
+                limit?: number;
+                /** @description City context used to disambiguate same-name places. */
+                city?: string;
+                /** @description ISO 3166-1 alpha-2 country code. */
+                country?: string;
+                /** @description Local-language or English place name used for entity lookup. */
+                local_query?: string;
+                /** @description Previously resolved place identifier, when available. */
+                place_id?: string;
+                /** @description Resolved place latitude; provide together with longitude. */
+                latitude?: number;
+                /** @description Resolved place longitude; provide together with latitude. */
+                longitude?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Up to ten image candidates, or an empty list if none match */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaImageList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            422: components["responses"]["Error"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getMediaImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Image content */
+            200: {
+                headers: {
+                    "X-Content-Type-Options"?: "nosniff";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                    "image/webp": string;
+                };
+            };
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getWeather: {
+        parameters: {
+            query: {
+                query: string;
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Forecast */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WeatherForecast"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getWeatherHistory: {
+        parameters: {
+            query: {
+                query: string;
+                start_date: string;
+                end_date: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Historical climate reference */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WeatherForecast"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["Error"];
             422: components["responses"]["Error"];
             429: components["responses"]["RateLimited"];
             503: components["responses"]["Error"];
@@ -1956,6 +2646,329 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    removeTrip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removal result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripRemoval"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    pinTrip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pinned */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    unpinTrip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Unpinned */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getTripCover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cover metadata */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripCover"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    saveTripCover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveTripCoverRequest"];
+            };
+        };
+        responses: {
+            /** @description Saved cover metadata */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripCover"];
+                };
+            };
+            400: components["responses"]["InvalidJSON"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteTripCover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getTripCoverContent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                public_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cover image content */
+            200: {
+                headers: {
+                    "X-Content-Type-Options"?: "nosniff";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                    "image/webp": string;
+                };
+            };
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listTripPlaces: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Persisted points; only unresolved entries have a null coordinate */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripPlaceList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    resolveTripPlace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolveTripPlaceRequest"];
+            };
+        };
+        responses: {
+            /** @description Persisted point; unresolved stays explicit instead of using a city centre */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripPlace"];
+                };
+            };
+            400: components["responses"]["InvalidJSON"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["Error"];
+            415: components["responses"]["UnsupportedMediaType"];
+            429: components["responses"]["RateLimited"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listTripImages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Image bindings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripImageList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    resolveTripImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripID"];
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolveTripImageRequest"];
+            };
+        };
+        responses: {
+            /** @description Bound image; refreshing or restarting returns the same identity */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripImage"];
+                };
+            };
+            400: components["responses"]["InvalidJSON"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["Error"];
+            415: components["responses"]["UnsupportedMediaType"];
+            429: components["responses"]["RateLimited"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getTripImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Image content, or a redirect to the provider when direct delivery is licensed */
+            200: {
+                headers: {
+                    "X-Content-Type-Options"?: "nosniff";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                    "image/webp": string;
+                };
+            };
             404: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
