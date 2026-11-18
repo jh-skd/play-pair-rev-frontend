@@ -2585,6 +2585,895 @@
           "fontWeight": "600"
         }
       ]
+    },
+    {
+      "type": "frame",
+      "id": "guideCard2026",
+      "name": "M1 · AI 引导选择题与日历",
+      "x": 4680,
+      "y": 0,
+      "width": 560,
+      "height": "fit_content",
+      "layout": "vertical",
+      "gap": 12,
+      "padding": 20,
+      "cornerRadius": 20,
+      "fill": "#f7faf3",
+      "children": [
+        {
+          "type": "text",
+          "id": "guideT1",
+          "content": "一起把想法变成行程",
+          "fontFamily": "Manrope",
+          "fontSize": 12,
+          "fill": "#6a855e"
+        },
+        {
+          "type": "text",
+          "id": "guideT2",
+          "content": "想什么时候去日本？",
+          "fontFamily": "Manrope",
+          "fontSize": 20,
+          "fill": "#304a35"
+        },
+        {
+          "type": "text",
+          "id": "guideT3",
+          "content": "按你的节奏来，随时可以改，也可以在聊天里直接告诉我。",
+          "fontFamily": "Manrope",
+          "fontSize": 13,
+          "fill": "#304a35"
+        },
+        {
+          "type": "frame",
+          "id": "guideF50",
+          "name": "日历日期范围",
+          "layout": "vertical",
+          "width": "fill_container",
+          "height": "fit_content",
+          "padding": 12,
+          "gap": 10,
+          "cornerRadius": 12,
+          "fill": "#ffffff",
+          "children": [
+            {
+              "type": "text",
+              "id": "guideT4",
+              "content": "‹                       2027 / 1                       ›",
+              "fontFamily": "Manrope",
+              "fontSize": 16,
+              "fill": "#304a35"
+            },
+            {
+              "type": "text",
+              "id": "guideT5",
+              "content": "先选出发日，再选结束日；同一天点两次可选一日游。",
+              "fontFamily": "Manrope",
+              "fontSize": 12,
+              "fill": "#304a35"
+            },
+            {
+              "type": "text",
+              "id": "guideT6",
+              "content": "一         二         三         四         五         六         日",
+              "fontFamily": "Manrope",
+              "fontSize": 12,
+              "fill": "#304a35"
+            },
+            {
+              "type": "frame",
+              "id": "guideWeek14",
+              "layout": "horizontal",
+              "gap": 3,
+              "width": "fill_container",
+              "height": 36,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "guideDay3x0",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#ffffff",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT7",
+                      "content": "",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#304a35"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "guideDay3x1",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#ffffff",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT8",
+                      "content": "",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#304a35"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "guideDay3x2",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#ffffff",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT9",
+                      "content": "",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#304a35"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "guideDay3x3",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#ffffff",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT10",
+                      "content": "",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#304a35"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "guideDay3x4",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#ffffff",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT11",
+                      "content": "1",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#304a35"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "guideDay3x5",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#ffffff",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT12",
+                      "content": "2",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#304a35"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "guideDay3x6",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#ffffff",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT13",
+                      "content": "3",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#304a35"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "guideWeek22",
+              "layout": "horizontal",
+              "gap": 3,
+              "width": "fill_container",
+              "height": 36,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "guideDay4x0",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#ffffff",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT15",
+                      "content": "4",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#304a35"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "guideDay4x1",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#ffffff",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT16",
+                      "content": "5",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#304a35"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "guideDay4x2",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#ffffff",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT17",
+                      "content": "6",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#304a35"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "guideDay4x3",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#ffffff",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT18",
+                      "content": "7",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#304a35"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "guideDay4x4",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#ffffff",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT19",
+                      "content": "8",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#304a35"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "guideDay4x5",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#ffffff",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT20",
+                      "content": "9",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#304a35"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "guideDay4x6",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#ffffff",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT21",
+                      "content": "10",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#304a35"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "guideWeek30",
+              "layout": "horizontal",
+              "gap": 3,
+              "width": "fill_container",
+              "height": 36,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "guideDay5x0",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#ffffff",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT23",
+                      "content": "11",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#304a35"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "guideDay5x1",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#ffffff",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT24",
+                      "content": "12",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#304a35"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "guideDay5x2",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#ffffff",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT25",
+                      "content": "13",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#304a35"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "guideDay5x3",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#ffffff",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT26",
+                      "content": "14",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#304a35"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "guideDay5x4",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#ffffff",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT27",
+                      "content": "15",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#304a35"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "guideDay5x5",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#ffffff",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT28",
+                      "content": "16",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#304a35"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "guideDay5x6",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#ffffff",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT29",
+                      "content": "17",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#304a35"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "guideWeek38",
+              "layout": "horizontal",
+              "gap": 3,
+              "width": "fill_container",
+              "height": 36,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "guideDay6x0",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#ffffff",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT31",
+                      "content": "18",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#304a35"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "guideDay6x1",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#ffffff",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT32",
+                      "content": "19",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#304a35"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "guideDay6x2",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#ffffff",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT33",
+                      "content": "20",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#304a35"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "guideDay6x3",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#ffffff",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT34",
+                      "content": "21",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#304a35"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "guideDay6x4",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#ffffff",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT35",
+                      "content": "22",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#304a35"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "guideDay6x5",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#ffffff",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT36",
+                      "content": "23",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#304a35"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "guideDay6x6",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#628652",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT37",
+                      "content": "24",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#ffffff"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "guideWeek46",
+              "layout": "horizontal",
+              "gap": 3,
+              "width": "fill_container",
+              "height": 36,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "guideDay7x0",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#e5efdd",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT39",
+                      "content": "25",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#304a35"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "guideDay7x1",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#e5efdd",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT40",
+                      "content": "26",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#304a35"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "guideDay7x2",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#e5efdd",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT41",
+                      "content": "27",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#304a35"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "guideDay7x3",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#e5efdd",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT42",
+                      "content": "28",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#304a35"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "guideDay7x4",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#e5efdd",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT43",
+                      "content": "29",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#304a35"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "guideDay7x5",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#e5efdd",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT44",
+                      "content": "30",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#304a35"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "guideDay7x6",
+                  "width": 58,
+                  "height": 36,
+                  "fill": "#628652",
+                  "cornerRadius": 8,
+                  "padding": 8,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "guideT45",
+                      "content": "31",
+                      "fontFamily": "Manrope",
+                      "fontSize": 13,
+                      "fill": "#ffffff"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "id": "guideT47",
+              "content": "2027-01-24 — 2027-01-31 · 8 天 / 7 晚",
+              "fontFamily": "Manrope",
+              "fontSize": 13,
+              "fill": "#304a35"
+            },
+            {
+              "type": "frame",
+              "id": "guideF49",
+              "name": "确认日期",
+              "layout": "vertical",
+              "width": "fill_container",
+              "height": "fit_content",
+              "padding": 12,
+              "gap": 10,
+              "cornerRadius": 12,
+              "fill": "#e0ecd7",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "guideT48",
+                  "content": "确认日期",
+                  "fontFamily": "Manrope",
+                  "fontSize": 14,
+                  "fill": "#304a35"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "guideF52",
+          "name": "月份待定",
+          "layout": "vertical",
+          "width": "fill_container",
+          "height": "fit_content",
+          "padding": 12,
+          "gap": 10,
+          "cornerRadius": 12,
+          "fill": "#ffffff",
+          "children": [
+            {
+              "type": "text",
+              "id": "guideT51",
+              "content": "只确定月份，想再讨论",
+              "fontFamily": "Manrope",
+              "fontSize": 14,
+              "fill": "#304a35"
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "guideF54",
+          "name": "自定义回答",
+          "layout": "vertical",
+          "width": "fill_container",
+          "height": "fit_content",
+          "padding": 12,
+          "gap": 10,
+          "cornerRadius": 12,
+          "fill": "#ffffff",
+          "children": [
+            {
+              "type": "text",
+              "id": "guideT53",
+              "content": "其他想法，例如只确定月份…        确定",
+              "fontFamily": "Manrope",
+              "fontSize": 14,
+              "fill": "#304a35"
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "guideF56",
+          "name": "每题的最后一个选项",
+          "layout": "vertical",
+          "width": "fill_container",
+          "height": "fit_content",
+          "padding": 12,
+          "gap": 10,
+          "cornerRadius": 12,
+          "fill": "#e9f1e2",
+          "children": [
+            {
+              "type": "text",
+              "id": "guideT55",
+              "content": "✧  还没想好，让 AI 推荐",
+              "fontFamily": "Manrope",
+              "fontSize": 14,
+              "fill": "#304a35"
+            }
+          ]
+        }
+      ]
     }
   ],
   "fileToken": "5a254208-c613-4a55-9fb9-3942cea258f6"

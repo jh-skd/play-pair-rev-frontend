@@ -18,6 +18,24 @@ describe('locale messages', () => {
   })
 })
 
+describe('plan page messages', () => {
+  it('translates the journey-first labels', () => {
+    expect(translate('与 AI 一起修改')).toBe('Edit with AI')
+    expect(translate('出发前检查')).toBe('Before you go')
+    expect(translate('便签备忘')).toBe('Notes & reminders')
+    expect(translate('仅保存在当前浏览器，不会同步给其他成员。')).toContain('this browser only')
+  })
+
+  it('formats day, place and publication counts in both languages', () => {
+    expect(translate('第 2 天')).toBe('Day 2')
+    expect(translate('2 个地点')).toBe('2 places')
+    expect(translate('1 个地点')).toBe('1 place')
+    expect(translate('3 天')).toBe('3 days')
+    expect(translate('发布于 October 24')).toBe('Published on October 24')
+    expect(translate('Published on October 24', 'zh-CN')).toBe('发布于 October 24')
+  })
+})
+
 describe('M2 collaboration messages', () => {
   it('translates dynamic shared-plan strings in both directions', () => {
     expect(translate('已保存为修订 4。')).toBe('Saved as revision 4.')
