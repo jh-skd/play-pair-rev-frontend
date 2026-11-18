@@ -1,5 +1,5 @@
 import { mkdir } from 'node:fs/promises'
-import { test, expect, makeDraft, makePlanning, openTrip, settleBrowser, tripA, tripB } from './mock-api'
+import { test, expect, makeDraft, makePlanning, openChat, openTrip, settleBrowser, tripA, tripB } from './mock-api'
 
 test('home idea form and inspiration use the existing create flow without submitting early', async ({ page, mockApi }) => {
   await page.goto('/')
@@ -134,6 +134,8 @@ for (const scenario of [{ name: 'successful', status: 200 }, { name: 'unauthoriz
     await composer.press('Enter')
     await pending.requested
     await page.getByRole('navigation', { name: '我的群聊' }).getByRole('link').filter({ hasText: tripB.idea }).click()
+    await expect(page).toHaveURL('/trips/' + tripB.id)
+    await openChat(page)
     await expect(page.getByRole('heading', { level: 1, name: tripB.idea })).toBeVisible()
     await expect(page.getByText('B 的讨论记录', { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: '发送消息' })).toBeDisabled()
@@ -162,6 +164,8 @@ test('A delayed assumption confirmation cannot replace B', async ({ page, mockAp
   const request = await pending.requested
   expect(request.request().postDataJSON()).toEqual({ revision: 1, assumption_ids: ['arrival'] })
   await page.getByRole('navigation', { name: '我的群聊' }).getByRole('link').filter({ hasText: tripB.idea }).click()
+  await expect(page).toHaveURL('/trips/' + tripB.id)
+  await openChat(page)
   await expect(page.getByRole('heading', { level: 1, name: tripB.idea })).toBeVisible()
   const response = page.waitForResponse((item) => item.url().endsWith('/api/trips/trip-a/assumptions'))
   await pending.respond(makePlanning(tripA, { revision: 99, confirmed_assumptions: ['arrival'] }))
@@ -182,8 +186,12 @@ test('Returning from A to B to A also ignores the older A request', async ({ pag
   await pending.requested
   const nav = page.getByRole('navigation', { name: '我的群聊' })
   await nav.getByRole('link').filter({ hasText: tripB.idea }).click()
+  await expect(page).toHaveURL('/trips/' + tripB.id)
+  await openChat(page)
   await expect(page.getByRole('heading', { level: 1, name: tripB.idea })).toBeVisible()
   await nav.getByRole('link').filter({ hasText: tripA.idea }).click()
+  await expect(page).toHaveURL('/trips/' + tripA.id)
+  await openChat(page)
   await expect(page.getByRole('heading', { level: 1, name: tripA.idea })).toBeVisible()
   await expect(page.getByText('A 的讨论记录', { exact: true })).toBeVisible()
   const response = page.waitForResponse((item) => item.url().endsWith('/api/trips/trip-a/messages'))
@@ -252,10 +260,12 @@ test('Creating a trip cannot be dismissed while its request is pending', async (
   await pending.respond(created, 201)
   await expect(dialog).toHaveCount(0)
   await expect(page).toHaveURL('/trips/trip-created')
+  await openChat(page)
   await expect(page.getByRole('heading', { level: 1, name: created.idea })).toBeVisible()
 })
 
-test('The plan opens from the workbench and returns to the chat; only secondary plan details collapse', async ({ page }) => {
+test('The plan opens from the workbench and returns to the chat; only secondary plan details collapse', async ({ page, mockApi }) => {
+  mockApi.states.set(tripA.id, makePlanning(tripA, { problems: ['activities are required'] }))
   await openTrip(page)
   await page.getByRole('button', { name: '查看完整计划与假设' }).click()
   await expect(page.getByRole('region', { name: '计划' })).toBeVisible()
@@ -263,7 +273,7 @@ test('The plan opens from the workbench and returns to the chat; only secondary 
   await expect(page.getByRole('button', { name: '返回聊天' })).toBeFocused()
   const details = page.locator('.more-plan-details')
   await expect(details).not.toHaveAttribute('open', '')
-  await expect(page.getByText('还需要确认同行人数', { exact: true })).toBeVisible()
+  await expect(page.getByText('缺少行程活动', { exact: true })).toBeVisible()
   await expect(page.getByRole('checkbox', { name: '周六上午九点可以到达' })).toBeVisible()
   await expect(page.getByText('景区营业时间需要再次核实', { exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: '硬性边界', exact: true })).toBeHidden()
@@ -311,6 +321,8 @@ test('the rail separates home, chats, and settings, and the chat icon reopens th
   await expect(page).toHaveURL('/chats')
   await expect(page.getByRole('heading', { name: '选择一个群聊' })).toBeVisible()
   await page.getByRole('navigation', { name: '我的群聊' }).getByRole('link').filter({ hasText: tripB.idea }).click()
+  await expect(page).toHaveURL('/trips/' + tripB.id)
+  await openChat(page)
   await expect(page.getByRole('heading', { level: 1, name: tripB.idea })).toBeVisible()
   await expect(rail.getByRole('link', { name: '聊天', exact: true })).toHaveAttribute('aria-current', 'page')
   await rail.getByRole('link', { name: '设置', exact: true }).click()
@@ -330,11 +342,43 @@ test('home holds both create and join entries; the chat list has neither', async
   await expect(page.getByRole('main').getByRole('button', { name: '创建群聊' })).toHaveCount(0)
 })
 
-test('home no longer lists recent chats', async ({ page }) => {
+test('home lists my trips and opens the existing trip', async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: '下一站，去哪里？' })).toBeVisible()
-  await expect(page.getByText('最近的群聊')).toHaveCount(0)
-  await expect(page.getByText(tripA.idea)).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: '我的行程' })).toBeVisible()
+  const card = page.locator('.home-trip-card').filter({ hasText: tripA.idea })
+  await expect(card).toBeVisible()
+  await card.getByRole('button', { name: /打开行程/ }).click()
+  await expect(page).toHaveURL('/trips/' + tripA.id)
+  await expect(page.getByRole('region', { name: '计划' })).toBeVisible()
+})
+
+test('conversation menu pins, unpins and deletes the current trip after confirmation', async ({ page, mockApi }) => {
+  await openTrip(page)
+  const more = () => page.getByRole('button', { name: /会话操作 · A 杭州周末出行/ })
+  await more().click()
+  await page.getByRole('menuitem', { name: '置顶', exact: true }).click()
+  await expect.poll(() => mockApi.trips.get('trip-a')?.pinned).toBe(true)
+  await expect(page.getByText('已置顶', { exact: false }).first()).toBeVisible()
+  await page.reload()
+  await openChat(page)
+  await expect(page.getByText('已置顶', { exact: false }).first()).toBeVisible()
+  await more().click()
+  await page.getByRole('menuitem', { name: '取消置顶', exact: true }).click()
+  await expect.poll(() => mockApi.trips.get('trip-a')?.pinned).toBe(false)
+
+  await more().click()
+  await page.getByRole('menuitem', { name: '删除行程', exact: true }).click()
+  const dialog = page.getByRole('alertdialog', { name: '删除这次行程？' })
+  await expect(dialog).toContainText('聊天记录、计划、邀请和共享版本都会从服务器移除')
+  await dialog.getByRole('button', { name: '取消', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(mockApi.trips.has('trip-a')).toBe(true)
+
+  await more().click()
+  await page.getByRole('menuitem', { name: '删除行程', exact: true }).click()
+  await page.getByRole('alertdialog', { name: '删除这次行程？' }).getByRole('button', { name: '删除行程', exact: true }).click()
+  await expect(page).toHaveURL('/trips/' + tripB.id)
+  expect(mockApi.trips.has('trip-a')).toBe(false)
 })
 
 test('the chat list collapses to the left and expands again', async ({ page }) => {
@@ -373,6 +417,53 @@ test('the workbench resizes by drag and keyboard and remembers its width', async
   await expect.poll(width).toBe(260)
   await page.reload()
   await expect.poll(width).toBe(260)
+})
+
+test('the conversation list resizes, remembers its width and survives reload', async ({ page }) => {
+  await openTrip(page)
+  const list = page.locator('.chat-list')
+  const handle = page.getByRole('separator', { name: '调整会话列表宽度' })
+  const width = () => list.evaluate((element) => Math.round(element.getBoundingClientRect().width))
+  expect(await width()).toBe(280)
+  const box = (await handle.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + 200)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2 + 80, box.y + 200, { steps: 5 })
+  await page.mouse.up()
+  await expect.poll(width).toBe(360)
+  await expect(handle).toHaveAttribute('aria-valuenow', '360')
+  await handle.focus()
+  await handle.press('ArrowRight')
+  await expect.poll(width).toBe(384)
+  await handle.press('Home')
+  await expect.poll(width).toBe(240)
+  await page.reload()
+  await expect.poll(width).toBe(240)
+})
+
+test('collapsing the trip tools survives reload and can be expanded again', async ({ page }) => {
+  await openTrip(page)
+  const tools = page.getByRole('complementary', { name: '出行规划工具' })
+  await expect(tools).toBeVisible()
+  await page.getByRole('button', { name: '收起辅助信息' }).click()
+  await expect(tools).toHaveCount(0)
+  await page.reload()
+  await openChat(page)
+  await expect(page.getByRole('complementary', { name: '出行规划工具' })).toHaveCount(0)
+  await page.getByRole('button', { name: '展开辅助信息' }).click()
+  await expect(page.getByRole('complementary', { name: '出行规划工具' })).toBeVisible()
+})
+
+test('the composer grows with its content and scrolls after the limit', async ({ page }) => {
+  await openTrip(page)
+  const composer = page.getByRole('textbox', { name: '继续讨论群聊' })
+  const height = () => composer.evaluate((element) => Math.round(element.getBoundingClientRect().height))
+  expect(await height()).toBeLessThanOrEqual(46)
+  await composer.fill(Array.from({ length: 24 }, (_, index) => '第' + index + '行内容').join('\n'))
+  await expect.poll(height).toBe(160)
+  expect(await composer.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true)
+  await composer.fill('')
+  await expect.poll(height).toBe(44)
 })
 
 test('chat tools sit above the input; unavailable tools say so instead of faking it', async ({ page, mockApi }) => {

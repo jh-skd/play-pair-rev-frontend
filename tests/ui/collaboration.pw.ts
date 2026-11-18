@@ -17,7 +17,7 @@ function seedFriendTrip(mockApi: MockApi, joined: boolean) {
 
 test('unpublished trips offer no invitations and never read the shared plan', async ({ page, mockApi }) => {
   await page.goto('/trips/' + tripA.id)
-  await expect(page.getByRole('textbox', { name: '继续讨论群聊' })).toBeEnabled()
+  await expect(page.getByRole('region', { name: '计划' })).toBeVisible()
   await expect(page.getByRole('button', { name: '邀请朋友' })).toHaveCount(0)
   expect(mockApi.count('GET', '/trips/trip-a/shared-plan')).toBe(0)
 })
@@ -25,7 +25,8 @@ test('unpublished trips offer no invitations and never read the shared plan', as
 test('owner creates a one-time-visible invite link and revokes it', async ({ page, mockApi }) => {
   publishTrip(mockApi, tripA)
   await page.goto('/trips/' + tripA.id)
-  await expect(page.getByText('V1 已发布，AI 讨论已结束', { exact: false })).toBeVisible()
+  await expect(page.getByRole('region', { name: '计划' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '杭州两日出行' })).toBeVisible()
   await page.getByRole('button', { name: '邀请朋友' }).click()
   const dialog = page.getByRole('dialog', { name: '邀请朋友加入' })
   await expect(dialog.getByText('每条行程邀请 7 天内有效，可以多人使用。')).toBeVisible()
@@ -165,7 +166,6 @@ test('the owner edits the same shared plan after publishing, in English', async 
   await page.addInitScript(() => localStorage.setItem('playpair.locale.v1', 'en'))
   publishTrip(mockApi, tripA)
   await page.goto('/trips/' + tripA.id)
-  await page.getByRole('button', { name: 'View published plan' }).click()
   await expect(page.getByText('Current plan · Revision 1')).toBeVisible()
   await page.getByRole('button', { name: 'Edit plan' }).click()
   const editor = page.getByRole('form', { name: 'Edit current plan' })

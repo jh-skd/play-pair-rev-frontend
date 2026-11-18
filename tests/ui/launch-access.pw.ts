@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { test as base, expect, type Route } from '@playwright/test'
 import type { components } from '../../src/api/openapi'
-import { makePlanning, tripA as sharedTripA } from './mock-api'
+import { fulfillMapTile, makePlanning, openChat, tripA as sharedTripA } from './mock-api'
 
 type Schemas = components['schemas']
 type Call = { method: string; path: string; body: Record<string, unknown> | null }
@@ -25,6 +25,7 @@ class LaunchApi {
     const request = route.request()
     const url = new URL(request.url())
     if (url.origin === 'https://fonts.googleapis.com') { await route.fulfill({ contentType: 'text/css', body: '' }); return }
+    if (url.hostname === 'server.arcgisonline.com') { await fulfillMapTile(route); return }
     if (url.origin !== origin) { this.unexpected.push(request.url()); await route.abort(); return }
     if (!url.pathname.startsWith('/api/')) { await route.continue(); return }
     const method = request.method()
@@ -38,6 +39,8 @@ class LaunchApi {
     if (path === '/trips') { await route.fulfill({ json: { trips: [tripA] } }); return }
     if (path === '/trips/trip-a') { await route.fulfill({ json: tripA }); return }
     if (path === '/trips/trip-a/planning') { await route.fulfill({ json: makePlanning(tripA) }); return }
+    if (path === '/trips/trip-a/cover') { await route.fulfill({ status: 404, json: { error: 'not_found' } }); return }
+    if (path === '/media/images') { await route.fulfill({ json: { images: [] } }); return }
     if (path.startsWith('/admin/') && this.user.role !== 'admin') { await route.fulfill({ status: 403, json: { error: 'forbidden' } }); return }
     if (path === '/admin/registration-codes' && method === 'GET') { await route.fulfill({ json: { codes: this.codes } }); return }
     if (path === '/admin/registration-codes' && method === 'POST') {
@@ -54,6 +57,11 @@ class LaunchApi {
       await route.fulfill({ json: this.config }); return
     }
     if (path === '/admin/audit') { await route.fulfill({ json: { events: [] } }); return }
+    if (path === '/places/global') {
+      const query = url.searchParams.get('query') ?? ''
+      await route.fulfill({ json: { places: [{ id: 'osm:W:1', name: query || '杭州', address: '中国 · 杭州', coordinate: { longitude: 120.15, latitude: 30.27 }, country_code: 'CN', source: 'photon' }] } })
+      return
+    }
     this.unexpected.push(method + ' ' + path)
     await route.fulfill({ status: 501, json: { error: 'unexpected_mock_request' } })
   }
@@ -205,6 +213,7 @@ test('AI discussion satisfies a challenge and preserves revision/message payload
     await route.fulfill({ json: challenge('ai_discussion') })
   })
   await page.goto('/trips/trip-a')
+  await openChat(page)
   await page.getByRole('textbox', { name: '继续讨论群聊' }).fill('安排轻松一点')
   await page.getByRole('button', { name: '发送消息' }).click()
   await expect(page.getByRole('textbox', { name: '继续讨论群聊' })).toHaveValue('')
@@ -216,6 +225,7 @@ for (const error of [{ code: 'pow_invalid', status: 400, text: /校验.*失效|�
     launch.handlers.set('POST /trips/trip-a/messages', async (route) => { await route.fulfill({ status: error.status, json: { error: error.code } }) })
     launch.handlers.set('POST /pow/challenges', async (route) => { await route.fulfill({ json: challenge('ai_discussion') }) })
     await page.goto('/trips/trip-a')
+  await openChat(page)
     const composer = page.getByRole('textbox', { name: '继续讨论群聊' })
     await composer.fill('不要丢失这条消息')
     await page.getByRole('button', { name: '发送消息' }).click()
@@ -232,6 +242,7 @@ test('long-running PoW stays cancellable without posting or losing the draft', a
   launch.handlers.set('POST /trips/trip-a/messages', async (route) => { await route.fulfill({ status: 403, json: { error: 'pow_required' } }) })
   launch.handlers.set('POST /pow/challenges', async (route) => { await route.fulfill({ json: { ...challenge('ai_discussion'), difficulty: 64 } }) })
   await page.goto('/trips/trip-a')
+  await openChat(page)
   const composer = page.getByRole('textbox', { name: '继续讨论群聊' })
   await composer.fill('取消后保留')
   await page.getByRole('button', { name: '发送消息' }).click()
@@ -255,6 +266,7 @@ test('expired challenges are refreshed before a proof is submitted', async ({ pa
     await route.fulfill({ json: { ...challenge('ai_discussion'), ...(count === 1 ? { expires_at: '2020-01-01T00:00:00Z' } : {}) } })
   })
   await page.goto('/trips/trip-a')
+  await openChat(page)
   await page.getByRole('textbox', { name: '继续讨论群聊' }).fill('刷新校验')
   await page.getByRole('button', { name: '发送消息' }).click()
   await expect(page.getByRole('textbox', { name: '继续讨论群聊' })).toHaveValue('')
@@ -285,6 +297,7 @@ test('cancelling a pending challenge request releases the UI before the server r
   launch.handlers.set('POST /trips/trip-a/messages', async (route) => { await route.fulfill({ status: 403, json: { error: 'pow_required' } }) })
   launch.handlers.set('POST /pow/challenges', async (route) => { receive(route) })
   await page.goto('/trips/trip-a')
+  await openChat(page)
   const composer = page.getByRole('textbox', { name: '继续讨论群聊' })
   await composer.fill('取消等待校验请求')
   await page.getByRole('button', { name: '发送消息' }).click()

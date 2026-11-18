@@ -1,7 +1,13 @@
 import { test as base, expect, type Page, type Route } from '@playwright/test'
-import type { PlanDraft, PlanningState, SharedPlan, Trip, User } from '../../src/domain'
+import type { MediaImage, PlanDraft, PlanningState, SharedPlan, Trip, TripCover, User } from '../../src/domain'
 
 const testOrigin = 'http://127.0.0.1:5191'
+
+const tilePixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
+
+export async function fulfillMapTile(route: Route) {
+  await route.fulfill({ status: 200, headers: { 'Content-Type': 'image/png' }, body: tilePixel })
+}
 const sessionKey = 'playpair.m1.session.v1'
 const testUser: User = { id: 'user-ui', role: 'member', email: 'ui-fixture@example.test', created_at: '2026-10-01T00:00:00Z' }
 
@@ -76,7 +82,7 @@ export function makePlanning(trip: Trip, overrides: Partial<PlanningState> = {})
     revision: trip.revision,
     messages: [{ role: 'assistant', content: trip.id === tripA.id ? 'A 的讨论记录' : 'B 的讨论记录' }],
     draft: makeDraft(trip.id === tripA.id ? '杭州' : '苏州'),
-    confirmed_assumptions: [], problems: ['还需要确认同行人数'], published: null,
+    confirmed_assumptions: [], problems: [], published: null,
     ...overrides,
   }
 }
@@ -100,6 +106,11 @@ export class MockApi {
   invitations = new Map<string, { id: string; tripId: string }>()
   /** M2: trips the test user can join; accepting moves them into `trips`. */
   joinable = new Map<string, Trip>()
+  mediaImages = new Map<string, MediaImage>()
+  covers = new Map<string, TripCover>()
+  /** New map API: tests may override how a label resolves to a coordinate. */
+  placeResolver?: (label: string, city: string) => { name: string; lat: number; lon: number; address?: string } | null
+  tripImages = new Map<string, Record<string, unknown>>()
   private handlers = new Map<string, (route: Route) => void | Promise<void>>()
 
   on(method: string, path: string, handler: (route: Route) => void | Promise<void>) {
@@ -135,6 +146,10 @@ export class MockApi {
       return
     }
     // Never send cross-origin traffic, including accidentally configured backend URLs.
+    if (url.hostname === 'server.arcgisonline.com') {
+      await fulfillMapTile(route)
+      return
+    }
     if (url.origin !== testOrigin) {
       this.unexpected.push(request.method() + ' ' + request.url())
       await route.abort('blockedbyclient')
@@ -160,12 +175,109 @@ export class MockApi {
       await route.fulfill({ json: testUser })
       return
     }
+    if (method === 'GET' && path === '/places/global') {
+      const query = new URL(request.url()).searchParams.get('query') ?? ''
+      const city = new URL(request.url()).searchParams.get('city') ?? ''
+      const known: Record<string, { lat: number; lon: number; name: string }> = {
+        杭州: { lat: 30.27, lon: 120.15, name: '杭州' }, 苏州: { lat: 31.30, lon: 120.62, name: '苏州' },
+        断桥残雪: { lat: 30.259, lon: 120.148, name: '断桥残雪' }, 孤山: { lat: 30.253, lon: 120.139, name: '孤山' },
+        灵隐寺: { lat: 30.241, lon: 120.101, name: '灵隐寺' }, 河坊街: { lat: 30.240, lon: 120.171, name: '河坊街' },
+        龙井村: { lat: 30.219, lon: 120.105, name: '龙井村' }, 九溪烟树: { lat: 30.196, lon: 120.112, name: '九溪烟树' },
+        钱塘江大桥: { lat: 30.200, lon: 120.144, name: '钱塘江大桥' },
+      }
+      const fallbackName = city.includes('苏州') ? '苏州' : '杭州'
+      const base = known[query] ?? known[fallbackName]
+      await route.fulfill({ json: { places: [{
+        id: `osm:W:${query || base.name}`, name: query || base.name, address: `中国 · ${base.name}`,
+        coordinate: { longitude: base.lon, latitude: base.lat }, country_code: 'CN', source: 'photon',
+      }] } })
+      return
+    }
+    if (method === 'GET' && path === '/weather/history') {
+      await route.fulfill({ json: { location: '杭州', reference: true, days: [
+        { date: '2027-01-12', text_day: '多云', text_night: '多云', temp_max: 12, temp_min: 4, icon: '2', precip_mm: 0, precipitation_probability: 0, probability_known: false },
+        { date: '2027-01-13', text_day: '小雨', text_night: '小雨', temp_max: 10, temp_min: 3, icon: '61', precip_mm: 3.1, precipitation_probability: 0, probability_known: false },
+      ] } })
+      return
+    }
+    if (method === 'GET' && path === '/weather') {
+      await route.fulfill({ json: { location: '杭州', days: [
+        { date: '2026-10-24', text_day: '晴', text_night: '多云', temp_max: 21, temp_min: 12, icon: '100', precip_mm: 0, precipitation_probability: 5, probability_known: true },
+        { date: '2026-10-25', text_day: '小雨', text_night: '阴', temp_max: 18, temp_min: 11, icon: '305', precip_mm: 2.4, precipitation_probability: 72, probability_known: true },
+      ] } })
+      return
+    }
+    if (method === 'GET' && path === '/media/images') {
+      const query = new URL(request.url()).searchParams.get('query')?.toLowerCase() ?? ''
+      const found = this.mediaImages.get(query)
+      await route.fulfill({ json: { images: found ? [found] : [] } })
+      return
+    }
+    if (method === 'GET' && (path.startsWith('/media/images/') || path.startsWith('/trip-images/'))) {
+      const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
+      await route.fulfill({ status: 200, headers: { 'Content-Type': 'image/png' }, body: pixel })
+      return
+    }
     if (method === 'GET' && path === '/trips') {
       await route.fulfill({ json: { trips: [...this.trips.values()] } })
       return
     }
     const segments = path.split('/').filter(Boolean)
     const trip = this.trips.get(segments[1])
+    if (trip && method === 'GET' && segments[2] === 'places' && segments.length === 3) {
+      await route.fulfill({ json: { places: [] } })
+      return
+    }
+    if (trip && method === 'PUT' && segments[2] === 'places' && segments.length === 4) {
+      const body = (request.postDataJSON() ?? {}) as { label?: string; kind?: string; city?: string }
+      const label = String(body.label ?? '')
+      const city = String(body.city ?? '')
+      const known: Record<string, { lat: number; lon: number; name: string }> = {
+        杭州: { lat: 30.27, lon: 120.15, name: '杭州' }, 苏州: { lat: 31.30, lon: 120.62, name: '苏州' },
+        断桥残雪: { lat: 30.259, lon: 120.148, name: '断桥残雪' }, 孤山: { lat: 30.253, lon: 120.139, name: '孤山' },
+        灵隐寺: { lat: 30.241, lon: 120.101, name: '灵隐寺' }, 河坊街: { lat: 30.240, lon: 120.171, name: '河坊街' },
+        龙井村: { lat: 30.219, lon: 120.105, name: '龙井村' }, 九溪烟树: { lat: 30.196, lon: 120.112, name: '九溪烟树' },
+        钱塘江大桥: { lat: 30.200, lon: 120.144, name: '钱塘江大桥' }, 杭州湖边: { lat: 30.255, lon: 120.15, name: '杭州湖边' },
+      }
+      const found: { name: string; lat: number; lon: number; address?: string } | null = this.placeResolver
+        ? this.placeResolver(label, city)
+        : known[label] ?? { name: label, lat: 30.27, lon: 120.15, address: '中国 · 杭州' }
+      await route.fulfill({ json: {
+        subject_key: segments[3], label, kind: body.kind ?? 'place', place_id: found ? `osm:W:${label}` : '',
+        name: found?.name ?? '', address: found?.address ?? '', source: found ? 'photon' : '',
+        country_code: found ? 'CN' : '', coordinate: found ? { latitude: found.lat, longitude: found.lon } : null,
+        precision: found ? 'exact' : 'unresolved', confirmed: false, resolved_at: '2027-01-01T00:00:00Z',
+      } })
+      return
+    }
+    if (trip && method === 'GET' && segments[2] === 'images' && segments.length === 3) {
+      await route.fulfill({ json: { images: [...this.tripImages.values()] } })
+      return
+    }
+    if (trip && method === 'PUT' && segments[2] === 'images' && segments.length === 4) {
+      const body = (request.postDataJSON() ?? {}) as { kind?: string; fingerprint?: string; queries?: { text?: string }[] }
+      if (body.kind === 'place') {
+        // Specific attractions require a verified source; keyword stock is not used.
+        await route.fulfill({ status: 404, json: { error: 'not_found' } })
+        return
+      }
+      const query = body.queries?.[0]?.text?.toLowerCase() ?? ''
+      const source = this.mediaImages.get(query)
+      if (!source) {
+        await route.fulfill({ status: 404, json: { error: 'not_found' } })
+        return
+      }
+      const image = {
+        subject_key: segments[3], kind: body.kind ?? 'destination', fingerprint: body.fingerprint ?? '',
+        image_url: '/trip-images/mock-binding', source_page_url: source.source_page_url,
+        source: source.source, author: source.author, license: source.license,
+        license_url: source.license_url, title: source.title, width: source.width, height: source.height,
+        verified: source.verified, query_text: body.queries?.[0]?.text ?? '',
+      }
+      this.tripImages.set(segments[3], image)
+      await route.fulfill({ json: image })
+      return
+    }
     if (trip && method === 'GET' && segments.length === 2) {
       await route.fulfill({ json: trip })
       return
@@ -214,6 +326,51 @@ export class MockApi {
       await route.fulfill({ status: 204 })
       return
     }
+    if (method === 'GET' && segments[0] === 'covers' && segments.length === 2) {
+      const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
+      await route.fulfill({ status: 200, headers: { 'Content-Type': 'image/png' }, body: pixel })
+      return
+    }
+    if (trip && segments[2] === 'cover' && segments.length === 3) {
+      if (method === 'GET') {
+        const cover = this.covers.get(trip.id)
+        if (!cover) { await route.fulfill({ status: 404, json: { error: 'not_found' } }); return }
+        await route.fulfill({ json: cover })
+        return
+      }
+      if (method === 'PUT') {
+        const body = request.postDataJSON() as { source_type: 'self' | 'third_party'; source_name: string; source_url?: string; author?: string }
+        const cover: TripCover = {
+          image_url: `/covers/mock-${trip.id}`, source_type: body.source_type, source_name: body.source_name,
+          source_url: body.source_url ?? '', author: body.author ?? '', updated_at: '2026-11-13T10:00:00Z',
+        }
+        this.covers.set(trip.id, cover)
+        trip.cover_url = cover.image_url
+        trip.cover_source_type = cover.source_type
+        trip.cover_source_name = cover.source_name
+        trip.cover_source_url = cover.source_url
+        trip.cover_author = cover.author
+        await route.fulfill({ json: cover })
+        return
+      }
+      if (method === 'DELETE') {
+        this.covers.delete(trip.id)
+        delete trip.cover_url
+        await route.fulfill({ status: 204 })
+        return
+      }
+    }
+    if (trip && segments[2] === 'pin' && segments.length === 3) {
+      trip.pinned = method === 'PUT'
+      await route.fulfill({ status: 204 })
+      return
+    }
+    if (trip && segments.length === 2 && method === 'DELETE') {
+      this.trips.delete(trip.id)
+      this.states.delete(trip.id)
+      await route.fulfill({ json: { removed: trip.owner_id === testUser.id ? 'trip' : 'left' } })
+      return
+    }
     if (trip && segments[2] === 'shared-plan' && segments.length === 3) {
       const current = this.shared.get(trip.id)
       if (!current) { await route.fulfill({ status: 404, json: { error: 'not_found' } }); return }
@@ -253,8 +410,20 @@ export const test = base.extend<{ mockApi: MockApi }>({
 
 export { expect }
 
+export async function openChat(page: Page) {
+  const composer = page.getByRole('textbox', { name: '继续讨论群聊' })
+  await expect(composer.or(page.getByRole('region', { name: '计划' }))).toBeVisible()
+  if (!(await composer.isVisible())) {
+    const back = page.getByRole('button', { name: '返回聊天' })
+    if (await back.isVisible()) await back.click()
+    else await page.getByRole('button', { name: '聊天讨论', exact: true }).click()
+  }
+  await expect(composer).toBeVisible()
+}
+
 export async function openTrip(page: Page, trip = tripA) {
   await page.goto('/trips/' + trip.id)
+  await openChat(page)
   await expect(page.getByRole('heading', { level: 1, name: trip.idea })).toBeVisible()
   await expect(page.getByRole('textbox', { name: '继续讨论群聊' })).toBeEnabled()
 }

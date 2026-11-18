@@ -1,5 +1,6 @@
 import { test as base, expect, type Page, type Route } from '@playwright/test'
 import type { components } from '../../src/api/openapi'
+import { fulfillMapTile } from './mock-api'
 
 type Schema = components['schemas']
 type Call = { method: string; path: string; query: URLSearchParams; body: unknown }
@@ -105,6 +106,7 @@ export class NegotiationMock {
     if (url.origin !== origin) {
       if (url.hostname === 'fonts.googleapis.com') await route.fulfill({ contentType: 'text/css', body: '' })
       else if (url.hostname === 'fonts.gstatic.com') await route.abort()
+      else if (url.hostname === 'server.arcgisonline.com') await fulfillMapTile(route)
       else { this.unexpected.push('External ' + request.url()); await route.abort() }
       return
     }
@@ -117,6 +119,8 @@ export class NegotiationMock {
     if (path === '/users/me') { await route.fulfill({ json: this.user }); return }
     if (path === '/trips') { await route.fulfill({ json: { trips: this.trips } }); return }
     if (path === '/places') { await route.fulfill({ json: { places: [this.place] } }); return }
+    if (path === '/places/global') { await route.fulfill({ json: { places: [{ ...this.place, country_code: 'CN' }] } }); return }
+    if (path === '/media/images') { await route.fulfill({ json: { images: [] } }); return }
     const segments = path.split('/').filter(Boolean)
     const tripId = segments[1]
     const trip = this.trips.find((item) => item.id === tripId)
@@ -130,6 +134,7 @@ export class NegotiationMock {
       await route.fulfill({ json: { revision: trip.revision, messages: [], draft: shared.plan, confirmed_assumptions: ['arrival'], problems: [], published: { number: 1, plan: shared.plan, confirmed_assumptions: ['arrival'], publisher_id: trip.owner_id, published_at: createdAt } } })
       return
     }
+    if (resource === 'cover' && call.method === 'GET') { await route.fulfill({ status: 404, json: { error: 'not_found' } }); return }
     if (resource === 'shared-plan' && call.method === 'GET') { await route.fulfill({ json: shared }); return }
     if (resource === 'negotiation' && call.method === 'GET') {
       if (Number(call.query.get('after_cursor')) >= snapshot.cursor) await route.fulfill({ status: 204 })
