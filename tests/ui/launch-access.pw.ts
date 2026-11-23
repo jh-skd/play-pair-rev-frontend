@@ -41,6 +41,17 @@ class LaunchApi {
     if (path === '/trips/trip-a/planning') { await route.fulfill({ json: makePlanning(tripA) }); return }
     if (path === '/trips/trip-a/cover') { await route.fulfill({ status: 404, json: { error: 'not_found' } }); return }
     if (path === '/media/images') { await route.fulfill({ json: { images: [] } }); return }
+    if (/^\/trips\/[^/]+\/places$/.test(path) && method === 'GET') { await route.fulfill({ json: { places: [] } }); return }
+    if (/^\/trips\/[^/]+\/places\/[^/]+$/.test(path) && method === 'PUT') {
+      const label = String((body as { label?: string }).label ?? '')
+      await route.fulfill({ json: {
+        subject_key: path.split('/')[3], label, kind: (body as { kind?: string }).kind ?? 'place', place_id: `osm:W:${label}`,
+        name: label, address: '中国 · 杭州', source: 'photon', country_code: 'CN',
+        coordinate: { latitude: 30.27, longitude: 120.15 }, precision: 'exact', confirmed: false, resolved_at: '2027-01-01T00:00:00Z',
+      } }); return
+    }
+    if (/^\/trips\/[^/]+\/images$/.test(path) && method === 'GET') { await route.fulfill({ json: { images: [] } }); return }
+    if (/^\/trips\/[^/]+\/images\/[^/]+$/.test(path) && method === 'PUT') { await route.fulfill({ status: 404, json: { error: 'not_found' } }); return }
     if (path.startsWith('/admin/') && this.user.role !== 'admin') { await route.fulfill({ status: 403, json: { error: 'forbidden' } }); return }
     if (path === '/admin/registration-codes' && method === 'GET') { await route.fulfill({ json: { codes: this.codes } }); return }
     if (path === '/admin/registration-codes' && method === 'POST') {
@@ -217,7 +228,8 @@ test('AI discussion satisfies a challenge and preserves revision/message payload
   await page.getByRole('textbox', { name: '继续讨论群聊' }).fill('安排轻松一点')
   await page.getByRole('button', { name: '发送消息' }).click()
   await expect(page.getByRole('textbox', { name: '继续讨论群聊' })).toHaveValue('')
-  expect(launch.count('POST', '/trips/trip-a/messages')).toBe(2)
+  await expect.poll(() => launch.count('POST', '/trips/trip-a/messages')).toBe(2)
+  await expect(page.getByRole('article', { name: '待确认的消息' })).toHaveCount(0)
 })
 
 for (const error of [{ code: 'pow_invalid', status: 400, text: /校验.*失效|校验.*失败|校验.*无效/ }, { code: 'quota_exceeded', status: 429, text: /额度/ }, { code: 'ai_disabled', status: 503, text: /暂停|关闭/ }]) {
@@ -270,8 +282,9 @@ test('expired challenges are refreshed before a proof is submitted', async ({ pa
   await page.getByRole('textbox', { name: '继续讨论群聊' }).fill('刷新校验')
   await page.getByRole('button', { name: '发送消息' }).click()
   await expect(page.getByRole('textbox', { name: '继续讨论群聊' })).toHaveValue('')
-  expect(launch.count('POST', '/pow/challenges')).toBe(2)
-  expect(launch.count('POST', '/trips/trip-a/messages')).toBe(2)
+  await expect.poll(() => launch.count('POST', '/pow/challenges')).toBe(2)
+  await expect.poll(() => launch.count('POST', '/trips/trip-a/messages')).toBe(2)
+  await expect(page.getByRole('article', { name: '待确认的消息' })).toHaveCount(0)
 })
 
 for (const width of [1440, 390, 320]) {

@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowRight, Bike, Bus, CarTaxiFront, Cloud, CloudRain, CloudSun, Footprints, MapPin, NotebookPen, Play, RefreshCw, Snowflake, Sun, TrainFront, Trash2, Wallet, X } from 'lucide-react'
+import { ArrowLeftRight, ArrowRight, Bike, Bus, CarTaxiFront, Clock3, Cloud, CloudRain, CloudSun, Footprints, MapPin, NotebookPen, Play, RefreshCw, Snowflake, Sun, TrainFront, Trash2, Wallet, X } from 'lucide-react'
 import type { GlobalPlace, PlanDraft } from '../../domain'
 import { getStoredLocale, translate as t } from '../../i18n'
-import { api } from '../../lib/api'
+import { api, ApiError } from '../../lib/api'
 import { formatDate, formatMoney } from '../../lib/format'
 import { TripMap } from './TripMap'
 import { useTripMapLocations } from './use-trip-map'
+import { createWalkingQuery, type WalkingQueryState } from './map-walking'
 import { TripInspiration } from './TripInspiration'
 import { cityForLocation, countryForPlan } from './map-locations'
 import { loadTripExpenses, saveTripExpenses, type TripExpense } from './trip-expenses'
@@ -15,6 +16,7 @@ import './TripTools.css'
 
 type Panel = 'map' | 'places' | 'itinerary' | 'inspiration' | 'notes'
 type Stop = { name: string; time: string; endTime: string; date: string; transport: string; description: string; x: number; y: number }
+type LocatedPoint = { id: string; label: string; coordinate: { longitude: number; latitude: number } }
 
 function stopsFromDraft(draft: PlanDraft | null): Stop[] {
   return (draft?.activities ?? []).map((activity, index, activities) => ({
@@ -100,6 +102,20 @@ export function TripTools({ tripId, token, draft, published, problems, onOpenPla
   const stops = stopsFromDraft(draft)
   const mapLocations = useTripMapLocations(token, draft, tripId)
   const pointsByStop = new Map(mapLocations.stops.map((stop) => [stop.index, stop.points]))
+  const locatedPoints = useMemo(() => {
+    const seen = new Set<string>()
+    const found: LocatedPoint[] = []
+    for (const stop of mapLocations.stops) {
+      for (const point of stop.points) {
+        if (!point.place) continue
+        const id = point.place.id || `${point.place.coordinate.latitude},${point.place.coordinate.longitude}`
+        if (seen.has(id)) continue
+        seen.add(id)
+        found.push({ id, label: point.label || point.place.name, coordinate: point.place.coordinate })
+      }
+    }
+    return found
+  }, [mapLocations.stops])
   const dates = [...new Set(stops.map((stop) => stop.date))]
   const [manualTarget, setManualTarget] = useState<{ index: number; pointKey: string; label: string; city: string } | null>(null)
   const [manualQuery, setManualQuery] = useState('')
@@ -250,6 +266,7 @@ export function TripTools({ tripId, token, draft, published, problems, onOpenPla
           {stops.length === 0 && <div className="trip-map-empty"><MapPin size={27} /><strong>{t("从聊天开始规划")}</strong><span>{t("有了地点安排，这里会显示旅程顺序。")}</span></div>}
           <span className="trip-map-credit">{t("示意排布 · 非真实地理位置")}</span>
         </div>}
+        {token && draft && locatedPoints.length > 0 && <WalkingSection token={token} points={locatedPoints} />}
         {selected !== null && stops[selected] && <div className="trip-selected-place"><strong>{stops[selected].name}</strong><span>{stops[selected].date} · {stops[selected].time}–{stops[selected].endTime}</span><p>{stops[selected].description}</p><button type="button" className="trip-selected-link" onClick={onOpenPlan}>{t('查看完整行程')}</button></div>}
         {!published && <button className="trip-tools-action" type="button" onClick={onSuggestPlace}>{t("向 AI 提议一个地点 ")}<ArrowRight size={15} /></button>}
       </>}
@@ -351,6 +368,56 @@ export function TripTools({ tripId, token, draft, published, problems, onOpenPla
     {draft && <button className="trip-tools-action trip-tools-plan-link" type="button" onClick={onOpenPlan}>{published ? t('查看已发布计划') : t('查看完整计划与假设')} <ArrowRight size={15} /></button>}
     {preview && stops.length >= 2 && draft && <JourneyPreview title={draft.title} stops={stops} onClose={() => setPreview(false)} />}
   </aside>
+}
+
+function WalkingSection({ token, points }: { token: string; points: LocatedPoint[] }) {
+  const [originId, setOriginId] = useState(points[0]?.id ?? '')
+  const [destinationId, setDestinationId] = useState(points[1]?.id ?? points[0]?.id ?? '')
+  const [state, setState] = useState<WalkingQueryState>({ kind: 'idle' })
+  const [request] = useState(() => createWalkingQuery(
+    (body, signal) => api.getWalkingRoute(token, body, signal),
+    setState,
+  ))
+  useEffect(() => () => request.dispose(), [request])
+
+  const origin = points.find((point) => point.id === originId)
+  const destination = points.find((point) => point.id === destinationId)
+  const endpoints = origin && destination && origin.id !== destination.id &&
+    (origin.coordinate.longitude !== destination.coordinate.longitude || origin.coordinate.latitude !== destination.coordinate.latitude)
+    ? { origin: origin.coordinate, destination: destination.coordinate }
+    : null
+  const busy = state.kind === 'loading'
+  const error = state.kind === 'error' ? state.error : null
+
+  function messageFor(error: unknown) {
+    if (error instanceof ApiError && error.status === 503) return t('步行路线服务尚未配置。')
+    if (error instanceof ApiError && error.status === 400) return t('这两个地点暂不支持步行查询，请换一组地点。')
+    return t('步行查询暂时失败，请稍后重试。')
+  }
+
+  return <section className="trip-walking" aria-labelledby="trip-walking-heading">
+    <header><Footprints size={17} aria-hidden="true" /><div><h4 id="trip-walking-heading">{t('步行距离')}</h4><p>{t('从已定位的地点里选两个，查询步行距离与预计用时。')}</p></div></header>
+    {points.length < 2
+      ? <p className="trip-walking-hint">{t('先定位至少两个地点，再查询步行路线。')}</p>
+      : <div className="trip-walking-endpoints">
+        <label>{t('起点')}<select value={originId} onChange={(event) => { setOriginId(event.target.value); setState({ kind: 'idle' }) }}>{points.map((point) => <option key={point.id} value={point.id}>{point.label}</option>)}</select></label>
+        <button type="button" className="trip-walking-swap" aria-label={t('交换起点与终点')} onClick={() => { setOriginId(destinationId); setDestinationId(originId); setState({ kind: 'idle' }) }}><ArrowLeftRight size={17} aria-hidden="true" /></button>
+        <label>{t('终点')}<select value={destinationId} onChange={(event) => { setDestinationId(event.target.value); setState({ kind: 'idle' }) }}>{points.map((point) => <option key={point.id} value={point.id}>{point.label}</option>)}</select></label>
+      </div>}
+    {points.length >= 2 && <div className="trip-walking-actions">
+      <button type="button" className="trip-walking-submit" disabled={!endpoints || busy} onClick={() => { if (endpoints) void request.run(endpoints) }}><Footprints size={15} aria-hidden="true" />{t(busy ? '正在查询步行…' : '查询步行')}</button>
+      {busy && <button type="button" onClick={() => request.cancel()}>{t('取消查询')}</button>}
+    </div>}
+    {points.length >= 2 && <div role="status" aria-live="polite" aria-atomic="true">
+      {busy && <p className="trip-walking-hint">{t('正在查询两个地点之间的步行信息…')}</p>}
+      {state.kind === 'cancelled' && <p className="trip-walking-hint">{t('步行查询已取消。')}</p>}
+      {error !== null && <p className="form-error" role="alert">{messageFor(error)}</p>}
+      {state.kind === 'success' && <dl className="trip-walking-result">
+        <div><dt><Footprints size={15} aria-hidden="true" />{t('步行距离')}</dt><dd>{state.route.distance_meters >= 1000 ? (state.route.distance_meters / 1000).toFixed(1) : state.route.distance_meters}<small>{t(state.route.distance_meters >= 1000 ? '公里' : '米')}</small></dd></div>
+        <div><dt><Clock3 size={15} aria-hidden="true" />{t('预计用时')}</dt><dd>{Math.ceil(state.route.duration_seconds / 60)}<small>{t('分钟')}</small></dd></div>
+      </dl>}
+    </div>}
+  </section>
 }
 
 function JourneyPreview({ title, stops, onClose }: { title: string; stops: Stop[]; onClose: () => void }) {

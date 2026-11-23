@@ -21,12 +21,11 @@ export function makeDraft(label = '杭州'): PlanDraft {
   return {
     title: label + '两日出行', timezone: 'Asia/Shanghai',
     start_date: '2026-10-24', end_date: '2026-10-25', participants: 2,
-    destinations: [label], requirements: ['希望安排节奏轻松一些'],
+    destinations: [label], requirements: ['希望安排节奏轻松一些'], unresolved: ['午餐餐厅待讨论'],
     constraints: {
       earliest_date: '2026-10-24', latest_date: '2026-10-25',
       max_budget_minor: 150000, required_destinations: [label],
     },
-    unresolved: ['午餐餐厅待讨论'],
     activities: [
       {
         start: '2026-10-24T09:00:00+08:00', end: '2026-10-24T11:30:00+08:00',
@@ -278,6 +277,17 @@ export class MockApi {
       await route.fulfill({ json: image })
       return
     }
+    if (trip && method === 'GET' && segments[2] === 'negotiation' && segments.length === 3) {
+      const shared = this.shared.get(trip.id)
+      if (!shared) { await route.fulfill({ status: 409, json: { error: 'plan_not_published' } }); return }
+      const memberIds = [...new Set([trip.owner_id, testUser.id])]
+      await route.fulfill({ json: {
+        trip_id: trip.id, cursor: 1, current_revision: shared.revision, current_plan: shared.plan,
+        plan_blocked: false, problems: [], members: memberIds.map((user_id) => ({ user_id, is_self: user_id === testUser.id })),
+        messages: [], ai_calls: [], requirements: [], candidates: [], proposals: [], positions: [], position_summaries: [],
+      } })
+      return
+    }
     if (trip && method === 'GET' && segments.length === 2) {
       await route.fulfill({ json: trip })
       return
@@ -290,8 +300,18 @@ export class MockApi {
       const body = request.postDataJSON() as { message: string }
       const state = this.states.get(trip.id)!
       const next: PlanningState = {
-        ...state, revision: state.revision + 1,
+        ...state,
         messages: [...state.messages, { role: 'user', content: body.message }, { role: 'assistant', content: '已收到补充。' }],
+      }
+      this.states.set(trip.id, next)
+      await route.fulfill({ json: next })
+      return
+    }
+    if (trip && method === 'PUT' && segments[2] === 'assumptions' && segments.length === 3) {
+      const body = request.postDataJSON() as { revision: number; assumption_ids: string[] }
+      const state = this.states.get(trip.id)!
+      const next: PlanningState = {
+        ...state, revision: state.revision + 1, confirmed_assumptions: body.assumption_ids,
       }
       this.states.set(trip.id, next)
       await route.fulfill({ json: next })
@@ -410,15 +430,34 @@ export const test = base.extend<{ mockApi: MockApi }>({
 
 export { expect }
 
+export async function openDiscussion(page: Page) {
+  const discussion = page.locator('#discussion-panel')
+  const plan = page.locator('#plan-panel')
+  await expect.poll(async () => (await discussion.isVisible()) || (await plan.isVisible())).toBe(true)
+  // The first draft arriving switches the shell to the plan view, so a single
+  // click can be undone while the trip is still loading; retry until it stays.
+  await expect.poll(async () => {
+    if (await discussion.isVisible()) return true
+    const chat = page.getByRole('button', { name: '聊天讨论', exact: true })
+    if (await chat.isVisible()) await chat.click()
+    return discussion.isVisible()
+  }).toBe(true)
+}
+
 export async function openChat(page: Page) {
   const composer = page.getByRole('textbox', { name: '继续讨论群聊' })
-  await expect(composer.or(page.getByRole('region', { name: '计划' }))).toBeVisible()
-  if (!(await composer.isVisible())) {
-    const back = page.getByRole('button', { name: '返回聊天' })
-    if (await back.isVisible()) await back.click()
-    else await page.getByRole('button', { name: '聊天讨论', exact: true }).click()
-  }
-  await expect(composer).toBeVisible()
+  // A trip switch briefly keeps the previous pane mounted, and the first draft
+  // arriving switches the shell to the plan view; retry until the composer
+  // survives the next paint instead of accepting a stale one.
+  await expect.poll(async () => {
+    if (await composer.isVisible()) {
+      await settleBrowser(page)
+      if (await composer.isVisible()) return true
+    }
+    const chat = page.getByRole('button', { name: '聊天讨论', exact: true })
+    if (await chat.isVisible()) await chat.click()
+    return false
+  }, { timeout: 10_000 }).toBe(true)
 }
 
 export async function openTrip(page: Page, trip = tripA) {

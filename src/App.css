@@ -177,14 +177,7 @@
 .constraint-list .meta-row { padding-top: 8px; border-top: 1px solid #eceee9; }
 .lodging-line span:last-child { max-width: 65%; }
 .muted-copy { color: #687369; font-size: 12px; line-height: 1.7; }
-.assumptions-list { display: grid; gap: 8px; }
-.assumption-row { position: relative; display: flex; align-items: flex-start; gap: 9px; min-height: 44px; padding: 11px; border: 1px solid #d4dbd2; border-radius: 6px; color: #4f5b51; font-size: 13px; line-height: 1.6; cursor: pointer; }
-.assumption-row:hover { border-color: #bdcdbf; background: #fafbf8; }
-.assumption-row input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .custom-check { width: 20px; height: 20px; display: grid; flex: none; place-items: center; margin-top: 1px; border: 1px solid #7f8b80; border-radius: 4px; color: transparent; background: #fff; }
-.assumption-row.checked .custom-check { border-color: #62836a; color: #fff; background: #62836a; }
-.assumption-row input:focus-visible + .custom-check { outline: 2px solid #789f7e; outline-offset: 2px; }
-.assumption-row input:disabled { cursor: default; }
 .fact-list { display: grid; gap: 11px; }
 .fact-row { display: grid; grid-template-columns: 18px minmax(0,1fr) auto; align-items: start; gap: 8px; }
 .fact-row > span { color: #83937e; }
@@ -254,6 +247,7 @@
 .journey-places { display: grid; gap: 14px; padding-top: 16px; }
 .journey-place { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 16px; padding: 12px; border: 1px solid #edf0e8; border-radius: 16px; background: #fff; cursor: pointer; }
 .journey-place:hover { border-color: #c9dcc0; box-shadow: 0 6px 18px #405f4112; }
+.journey-place.activity-changed { border-color:#b9d4a8; background:#f4faee; box-shadow:0 0 0 1px #b9d4a8 inset; }
 .journey-place:focus-visible { outline: 2px solid #8fae80; outline-offset: 2px; }
 .journey-place-photo { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; min-height: 118px; overflow: hidden; border-radius: 12px; color: #ffffffd6; }
 .journey-place-photo::after { position: absolute; z-index: 0; right: -20px; bottom: -30px; width: 96px; height: 96px; content: ''; border: 1px solid #ffffff4d; border-radius: 50%; box-shadow: 0 0 0 16px #ffffff1f; pointer-events: none; }

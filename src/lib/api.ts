@@ -7,7 +7,6 @@ type User = components['schemas']['User']
 type Session = components['schemas']['Session']
 type Trip = components['schemas']['Trip']
 type TripPage = components['schemas']['TripList']
-type PlanDraft = components['schemas']['PlanDraft']
 type PlanningState = components['schemas']['PlanningState']
 type PublishedPlan = components['schemas']['PublishedPlan']
 type RegisterBody = paths['/users']['post']['requestBody']['content']['application/json']
@@ -47,6 +46,8 @@ type ResolveTripPlaceBody = components['schemas']['ResolveTripPlaceRequest']
 type TripImage = components['schemas']['TripImage']
 type TripImageList = components['schemas']['TripImageList']
 type ResolveTripImageBody = components['schemas']['ResolveTripImageRequest']
+type WalkingRouteBody = paths['/routes/walking']['post']['requestBody']['content']['application/json']
+type WalkingRoute = components['schemas']['WalkingRoute']
 
 export interface ApiErrorData {
   status: number
@@ -80,12 +81,13 @@ const apiErrorMessage = (code: string, status: number) => {
     pow_required: '需要安全校验，请完成校验后重试。',
     pow_invalid: '安全校验已失效，请重新校验后重试。',
     quota_exceeded: '今日 AI 额度已用尽，请在上海时间次日零点后再试；你仍可查看计划。',
-    ai_disabled: 'AI 讨论已暂停，你仍可查看计划和确认假设。',
+    ai_disabled: 'AI 讨论已暂停，你仍可查看计划和确认建议。',
     unauthenticated: '登录已过期，请重新登录。',
     not_found: '没有找到这条出行记录。',
     conflict: '记录刚刚发生了变化，请检查最新内容后再试。',
     invalid_input: '内容还需要调整，请检查标出的事项。',
     invalid_json: '服务返回内容无法读取，请稍后重试。',
+    invalid_shared_plan_response: '尚未确认计划更新，请刷新核对后再决定是否重试。',
     unsupported_media_type: '请求格式与服务约定不符。',
     request_too_large: '内容过长，请精简后再试。',
     rate_limited: '操作稍微频繁了，请稍后再试。',
@@ -96,6 +98,14 @@ const apiErrorMessage = (code: string, status: number) => {
 }
 
 export type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
+
+type RequestOptions = {
+  method?: string
+  token?: string | null
+  body?: unknown
+  timeoutMs?: number
+  signal?: AbortSignal
+}
 
 export class ApiClient {
   private readonly fetcher: FetchLike
@@ -112,26 +122,23 @@ export class ApiClient {
     return `${this.baseUrl}${path}`
   }
 
-  private async request<T>(
+  private async exchange<T>(
     path: string,
-    options: {
-      method?: string
-      token?: string | null
-      body?: unknown
-      timeoutMs?: number
-      signal?: AbortSignal
-    } = {},
+    options: RequestOptions,
+    accept: string,
+    read: (response: Response) => Promise<T>,
   ): Promise<T> {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 15_000)
     const cancel = () => controller.abort()
     options.signal?.addEventListener('abort', cancel, { once: true })
     if (options.signal?.aborted) controller.abort()
-    const headers = new Headers({ Accept: 'application/json' })
+    const headers = new Headers({ Accept: accept })
     if (options.body !== undefined) headers.set('Content-Type', 'application/json')
     if (options.token) headers.set('Authorization', `Bearer ${options.token}`)
 
     try {
+      controller.signal.throwIfAborted()
       const response = await this.fetcher(`${this.baseUrl}${path}`, {
         method: options.method ?? 'GET',
         headers,
@@ -139,9 +146,9 @@ export class ApiClient {
         ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
       })
 
-      if (response.status === 204) return undefined as T
-      const payload: unknown = await response.json().catch(() => null)
+      controller.signal.throwIfAborted()
       if (!response.ok) {
+        const payload: unknown = await response.json().catch(() => null)
         const error = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {}
         throw new ApiError({
           status: response.status,
@@ -150,11 +157,13 @@ export class ApiClient {
           ...(typeof error.revision === 'number' ? { revision: error.revision } : {}),
         })
       }
-      if (payload === null || typeof payload !== 'object') {
-        throw new ApiError({ status: 502, code: 'invalid_json', inputSaved: false })
-      }
-      return payload as T
+      const value = await read(response)
+      controller.signal.throwIfAborted()
+      return value
     } catch (error) {
+      if (controller.signal.aborted) {
+        throw new ApiError({ status: 408, code: options.signal?.aborted ? 'request_cancelled' : 'request_timeout', inputSaved: false })
+      }
       if (error instanceof ApiError) throw error
       if (error instanceof DOMException && error.name === 'AbortError') {
         throw new ApiError({ status: 408, code: options.signal?.aborted ? 'request_cancelled' : 'request_timeout', inputSaved: false })
@@ -164,6 +173,25 @@ export class ApiClient {
       clearTimeout(timer)
       options.signal?.removeEventListener('abort', cancel)
     }
+  }
+
+  private request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+    return this.exchange(path, options, 'application/json', async (response) => {
+      if (response.status === 204) return undefined as T
+      const payload: unknown = await response.json().catch(() => null)
+      if (payload === null || typeof payload !== 'object') {
+        throw new ApiError({ status: 502, code: 'invalid_json', inputSaved: false })
+      }
+      return payload as T
+    })
+  }
+
+  private async requestSharedPlanUpdate(path: string, options: RequestOptions, tripId: string, revision: number): Promise<SharedPlan> {
+    const saved = await this.request<SharedPlan>(path, options)
+    if (!saved || saved.trip_id !== tripId || !Number.isSafeInteger(saved.revision) || saved.revision < 1 || saved.revision <= revision) {
+      throw new ApiError({ status: 502, code: 'invalid_shared_plan_response', inputSaved: false })
+    }
+    return saved
   }
 
   createPoWChallenge(purpose: components['schemas']['PoWChallengeRequest']['purpose'], token?: string, signal?: AbortSignal) {
@@ -355,9 +383,22 @@ export class ApiClient {
     return this.request<PlaceCandidate>(`/trips/${encodeURIComponent(tripId)}/candidates/${encodeURIComponent(candidateId)}`, { method: 'PUT', token, body })
   }
 
-  searchPlaces(token: string, query: string, city = '') {
+  searchPlaces(token: string, query: string, city = '', signal?: AbortSignal) {
     const params = new URLSearchParams({ query, ...(city ? { city } : {}) })
-    return this.request<components['schemas']['PlaceList']>(`/places?${params}`, { token })
+    return this.request<components['schemas']['PlaceList']>(`/places?${params}`, { token, signal })
+  }
+
+  async getWalkingRoute(token: string, body: WalkingRouteBody, signal?: AbortSignal): Promise<WalkingRoute> {
+    const route = await this.request<WalkingRoute>('/routes/walking', { method: 'POST', token, body, signal })
+    const samePoint = (left: WalkingRoute['origin'] | undefined, right: WalkingRoute['origin']) =>
+      left?.longitude === right.longitude && left.latitude === right.latitude
+    if (route.mode !== 'walking' || route.source !== 'amap' ||
+      !Number.isSafeInteger(route.distance_meters) || route.distance_meters < 1 ||
+      !Number.isSafeInteger(route.duration_seconds) || route.duration_seconds < 1 ||
+      !samePoint(route.origin, body.origin) || !samePoint(route.destination, body.destination)) {
+      throw new ApiError({ status: 502, code: 'invalid_json', inputSaved: false })
+    }
+    return route
   }
 
   searchImages(token: string, params: {
@@ -405,7 +446,7 @@ export class ApiClient {
   }
 
   applyPlanProposal(token: string, tripId: string, proposalId: string, revision: number) {
-    return this.request<SharedPlan>(`/trips/${encodeURIComponent(tripId)}/plan-proposals/${encodeURIComponent(proposalId)}/apply`, { method: 'POST', token, body: { revision } })
+    return this.requestSharedPlanUpdate(`/trips/${encodeURIComponent(tripId)}/plan-proposals/${encodeURIComponent(proposalId)}/apply`, { method: 'POST', token, body: { revision } }, tripId, revision)
   }
 
   withdrawPlanProposal(token: string, tripId: string, proposalId: string) {
@@ -427,16 +468,12 @@ export class ApiClient {
   }
 
   revertSharedPlan(token: string, tripId: string, revision: number, targetRevision: number) {
-    return this.request<SharedPlan>(`/trips/${encodeURIComponent(tripId)}/shared-plan/revert`, { method: 'POST', token, body: { revision, target_revision: targetRevision } })
+    return this.requestSharedPlanUpdate(`/trips/${encodeURIComponent(tripId)}/shared-plan/revert`, { method: 'POST', token, body: { revision, target_revision: targetRevision } }, tripId, revision)
   }
 
   saveSharedPlan(token: string, tripId: string, body: SaveSharedPlanBody) {
-    return this.request<SharedPlan>(`/trips/${encodeURIComponent(tripId)}/shared-plan`, { method: 'PUT', token, body })
+    return this.requestSharedPlanUpdate(`/trips/${encodeURIComponent(tripId)}/shared-plan`, { method: 'PUT', token, body }, tripId, body.revision)
   }
 }
 
 export const api = new ApiClient()
-
-export function getAssumptionIds(draft: PlanDraft | null) {
-  return draft?.assumptions?.map((assumption) => assumption.id) ?? []
-}

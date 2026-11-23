@@ -16,6 +16,7 @@ describe('M1 API client', () => {
       revision: 3,
       messages: [],
       draft: null,
+      can_publish: false,
       confirmed_assumptions: [],
       problems: [],
       published: null,

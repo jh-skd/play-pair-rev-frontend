@@ -365,7 +365,9 @@ test('a denied initial snapshot shows its error without exposing discussion or m
   await expect(workspace.getByRole('list', { name: 'Member discussion', exact: true })).toHaveCount(0)
   await expect(workspace.getByText('Let us keep the afternoon free.', { exact: true })).toHaveCount(0)
   await expect(workspace.getByRole('button', { name: 'Send to members', exact: true })).toHaveCount(0)
-  expect(negotiation.calls.filter((call) => ['POST', 'PUT', 'DELETE'].includes(call.method))).toEqual([])
+  // Place and cover resolution writes are background enrichment of the already-visible plan, not member mutations.
+  const automaticEnrichment = (path: string) => /^\/trips\/[^/]+\/(places\/|images\/)/.test(path)
+  expect(negotiation.calls.filter((call) => ['POST', 'PUT', 'DELETE'].includes(call.method) && !automaticEnrichment(call.path))).toEqual([])
 })
 
 test('an expired polling session removes the previous negotiation and unsent input', async ({ page, negotiation }) => {

@@ -15,9 +15,8 @@ export const createdAt = '2026-10-30T00:00:00Z'
 export function examplePlan(title = 'A relaxed lake weekend'): Schema['PlanDraft'] {
   return {
     title, timezone: 'Asia/Shanghai', start_date: '2026-11-07', end_date: '2026-11-08', participants: 3,
-    destinations: ['Hangzhou'], requirements: ['Keep a relaxed pace'],
+    destinations: ['Hangzhou'], requirements: ['Keep a relaxed pace'], unresolved: [],
     constraints: { earliest_date: '2026-11-07', latest_date: '2026-11-08', max_budget_minor: 180000, required_destinations: ['Hangzhou'] },
-    unresolved: [],
     activities: [{ start: '2026-11-07T09:00:00+08:00', end: '2026-11-07T11:00:00+08:00', location: 'West Lake', description: 'Walk beside the water.', transport: 'Walk' }],
     budget: { currency: 'CNY', total_minor: 120000, items: [{ label: 'Travel and meals', amount_minor: 120000 }] },
     lodging_needed: false, lodging: [], assumptions: [{ id: 'arrival', text: 'Everyone can arrive before 09:00.' }],
@@ -131,10 +130,20 @@ export class NegotiationMock {
     const body = call.body as Record<string, unknown>
     if (!resource && call.method === 'GET') { await route.fulfill({ json: trip }); return }
     if (resource === 'planning' && call.method === 'GET') {
-      await route.fulfill({ json: { revision: trip.revision, messages: [], draft: shared.plan, confirmed_assumptions: ['arrival'], problems: [], published: { number: 1, plan: shared.plan, confirmed_assumptions: ['arrival'], publisher_id: trip.owner_id, published_at: createdAt } } })
       return
     }
     if (resource === 'cover' && call.method === 'GET') { await route.fulfill({ status: 404, json: { error: 'not_found' } }); return }
+    if (resource === 'places' && call.method === 'GET') { await route.fulfill({ json: { places: [] } }); return }
+    if (resource.startsWith('places/') && call.method === 'PUT') {
+      const label = String(body.label ?? '')
+      await route.fulfill({ json: {
+        subject_key: segments[3], label, kind: String(body.kind ?? 'place'), place_id: `osm:W:${label}`,
+        name: label, address: '', source: 'photon', country_code: 'CN',
+        coordinate: { latitude: 30.27, longitude: 120.15 }, precision: 'exact', confirmed: false, resolved_at: createdAt,
+      } }); return
+    }
+    if (resource === 'images' && call.method === 'GET') { await route.fulfill({ json: { images: [] } }); return }
+    if (resource.startsWith('images/') && call.method === 'PUT') { await route.fulfill({ status: 404, json: { error: 'not_found' } }); return }
     if (resource === 'shared-plan' && call.method === 'GET') { await route.fulfill({ json: shared }); return }
     if (resource === 'negotiation' && call.method === 'GET') {
       if (Number(call.query.get('after_cursor')) >= snapshot.cursor) await route.fulfill({ status: 204 })

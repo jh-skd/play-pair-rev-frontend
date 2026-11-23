@@ -15,6 +15,9 @@ import {
   adjustInstruction, continuationInstruction, instructionTarget, isDecisionFollowUp, matchActivities,
   mentionsTarget, replacementInstruction, type PendingIntent,
 } from './plan-intent'
+import { PlanChangeList, PlanChangePreview } from '../shared/PlanChangePreview'
+import { MessageRecovery } from '../chat/MessageRecovery'
+import { useMessageComposer } from '../chat/use-message-composer'
 import './NegotiationWorkspace.css'
 
 type Schema = components['schemas']
@@ -24,7 +27,7 @@ type Candidate = Schema['PlaceCandidate']
 type PositionSummary = Schema['TargetPositionSummary']
 type Proposal = Schema['PlanProposal']
 type Tab = 'assistant' | 'discussion' | 'decisions' | 'history'
-type Run = <T>(name: string, action: () => Promise<T>, done?: (value: T) => void) => Promise<boolean>
+type Run = <T>(name: string, action: () => Promise<T>, done?: (value: T) => void, backgroundRefresh?: boolean) => Promise<boolean>
 type ApplyTarget = { id: string; source: 'assistant' | 'decisions' }
 type ChatItem = {
   id: number
@@ -179,8 +182,7 @@ function NegotiationSession({ token, tripId, userId, ownerId, sharedRevision, on
   const [busy, setBusy] = useState('')
   const [refreshing, setRefreshing] = useState(false)
   const [denied, setDenied] = useState(false)
-  const [message, setMessage] = useState('')
-  const [reference, setReference] = useState('')
+  const { message, setMessage, context: reference, setContext: setReference, pending, recoveries, unexpectedFailure, submit, recover } = useMessageComposer()
   const [aiTask, setAITask] = useState<Schema['DiscussionAITask']>('summary')
   const [aiPrompt, setAIPrompt] = useState('')
   const [hasOlder, setHasOlder] = useState(false)
@@ -299,8 +301,11 @@ function NegotiationSession({ token, tripId, userId, ownerId, sharedRevision, on
   }, [token, tripId])
 
   const notifyShared = (shared: SharedPlan) => {
+    const current = snapshotRef.current
+    if (shared.trip_id !== tripId || shared.revision < Math.max(revisionRef.current, current?.current_revision ?? 0)) return
     revisionRef.current = shared.revision
-    setSnapshot((current) => current ? { ...current, current_revision: shared.revision, current_plan: shared.plan } : current)
+    snapshotRef.current = current ? { ...current, current_revision: shared.revision, current_plan: shared.plan } : current
+    setSnapshot((latest) => latest && latest.current_revision <= shared.revision ? { ...latest, current_revision: shared.revision, current_plan: shared.plan } : latest)
     callbacks.current.onSharedPlanChanged(shared)
   }
 
@@ -324,7 +329,7 @@ function NegotiationSession({ token, tripId, userId, ownerId, sharedRevision, on
     setChat((current) => [...current, { ...item, id: chatSequence.current++ }])
   }
 
-  const run: Run = async (name, action, done) => {
+  const run: Run = async (name, action, done, backgroundRefresh = false) => {
     if (actionLock.current || denied) return false
     actionLock.current = true
     lastFailure.current = null
@@ -334,7 +339,8 @@ function NegotiationSession({ token, tripId, userId, ownerId, sharedRevision, on
       const result = await action()
       if (!live.current) return false
       done?.(result)
-      await refresh.current(true)
+      if (backgroundRefresh) void refresh.current(true)
+      else await refresh.current(true)
       return true
     } catch (error) {
       if (!live.current) return false
@@ -344,7 +350,8 @@ function NegotiationSession({ token, tripId, userId, ownerId, sharedRevision, on
         setActionError(mutationFailure(name, error))
         // Failed AI calls may already have persisted their prompt and call status.
         // Refresh the snapshot; do not replay an operation with uncertain outcome.
-        await refresh.current(true)
+        if (backgroundRefresh) void refresh.current(true)
+        else await refresh.current(true)
       }
       return false
     } finally {
@@ -355,18 +362,17 @@ function NegotiationSession({ token, tripId, userId, ownerId, sharedRevision, on
 
   async function send(event: FormEvent) {
     event.preventDefault()
-    const submitted = message
-    const content = submitted.trim()
-    if (!content) return
-    const [referenceType, ...idParts] = reference.split(':')
-    const body: Schema['CreateDiscussionMessageRequest'] = {
-      content,
-      ...(reference && ['candidate', 'proposal', 'revision'].includes(referenceType) ? { reference_type: referenceType as Schema['DiscussionReferenceType'], reference_id: idParts.join(':') } : {}),
-    }
-    const sent = await run('message', () => api.createDiscussionMessage(token, tripId, body), (created) => {
-      setMessages((current) => chronological(current, [created]))
+    if (actionLock.current || denied) return
+    await submit((content, submittedReference) => {
+      const [referenceType, ...idParts] = submittedReference.split(':')
+      const body: Schema['CreateDiscussionMessageRequest'] = {
+        content,
+        ...(submittedReference && ['candidate', 'proposal', 'revision'].includes(referenceType) ? { reference_type: referenceType as Schema['DiscussionReferenceType'], reference_id: idParts.join(':') } : {}),
+      }
+      return run('message', () => api.createDiscussionMessage(token, tripId, body), (created) => {
+        setMessages((current) => chronological(current, [created]))
+      }, true)
     })
-    if (sent) { setMessage((current) => current === submitted ? '' : current); setReference('') }
   }
 
   async function askAI() {
@@ -553,6 +559,7 @@ function NegotiationSession({ token, tripId, userId, ownerId, sharedRevision, on
   const memberName = (id: string) => id === userId ? t('你') : id === ownerId ? `${t('发起人')} · ${id}` : id
   const disabled = Boolean(busy) || denied
   const currentRevision = snapshot?.current_revision ?? sharedRevision
+  const referencedRevision = reference.startsWith('revision:') ? reference.slice('revision:'.length) : ''
   const visibleProposals = snapshot?.proposals.filter((proposal) => proposal.status !== 'awaiting_confirmation' || proposal.author_id === userId) ?? []
   const tabLabels: Array<[Tab, string]> = [['assistant', 'AI 对话'], ['discussion', '讨论记录'], ['decisions', '协商决策'], ['history', '版本历史']]
 
@@ -667,10 +674,12 @@ function NegotiationSession({ token, tripId, userId, ownerId, sharedRevision, on
               <p>{item.content}</p>
               {item.reference_type && <small>{t('引用')}：{t(item.reference_type === 'candidate' ? '候选地点' : item.reference_type === 'proposal' ? '计划建议' : '修订')} {item.reference_id}</small>}
             </li>)}
+            {pending !== null && <li className="negotiation-message" aria-label={t('待确认的消息')}><div className="negotiation-item-meta"><strong>{t('你')}</strong><span role="status">{t('发送中…')}</span></div><p>{pending}</p></li>}
           </ol>
           <form className="negotiation-form" onSubmit={(event) => void send(event)}>
+            <MessageRecovery messages={recoveries} occupied={message.length > 0} unexpectedFailure={unexpectedFailure} onRecover={recover} />
             <label>{t('发送给成员的消息')}<textarea value={message} maxLength={4000} rows={3} onChange={(event) => setMessage(event.target.value)} required /></label>
-            <label>{t('引用对象')}<select value={reference} onChange={(event) => setReference(event.target.value)}><option value="">{t('无引用')}</option><option value={`revision:${currentRevision}`}>{t('当前修订')} {currentRevision}</option>{snapshot.candidates.map((candidate) => <option key={`candidate:${candidate.id}`} value={`candidate:${candidate.id}`}>{t('候选地点')} · {candidate.name}</option>)}{visibleProposals.filter((proposal) => proposal.status !== 'awaiting_confirmation').map((proposal) => <option key={`proposal:${proposal.id}`} value={`proposal:${proposal.id}`}>{t('计划建议')} · {proposal.plan.title}</option>)}</select></label>
+            <label>{t('引用对象')}<select value={reference} onChange={(event) => setReference(event.target.value)}><option value="">{t('无引用')}</option><option value={`revision:${currentRevision}`}>{t('当前修订')} {currentRevision}</option>{referencedRevision && referencedRevision !== String(currentRevision) && <option value={reference}>{t('修订')} {referencedRevision}</option>}{snapshot.candidates.map((candidate) => <option key={`candidate:${candidate.id}`} value={`candidate:${candidate.id}`}>{t('候选地点')} · {candidate.name}</option>)}{visibleProposals.filter((proposal) => proposal.status !== 'awaiting_confirmation').map((proposal) => <option key={`proposal:${proposal.id}`} value={`proposal:${proposal.id}`}>{t('计划建议')} · {proposal.plan.title}</option>)}</select></label>
             <div className="negotiation-actions"><button className="button-primary" type="submit" disabled={disabled || !message.trim()}>{busy === 'message' ? t('发送中…') : t('发送给成员')}</button></div>
           </form>
           <section className="negotiation-section" aria-labelledby={`${tabsId}-ai`}>
@@ -707,6 +716,7 @@ function NegotiationSession({ token, tripId, userId, ownerId, sharedRevision, on
               return <article className="negotiation-card" aria-label={proposal.plan.title} key={proposal.id}>
               <div className="negotiation-item-meta"><h4>{proposal.plan.title || t('行程计划')}</h4><span>{proposal.author_id === userId ? t('你') : memberName(proposal.author_id)}</span></div>
               <p className="negotiation-status">{t(proposal.status === 'awaiting_confirmation' ? '私有 · 等待你确认' : proposal.status === 'pending' ? '已公开 · 待处理' : proposal.status === 'applied' ? '已应用' : '已撤回')}{proposal.source === 'ai' ? ` · ${t('AI 建议')}` : ` · ${t('成员建议')}`}</p>
+              {(proposal.status === 'awaiting_confirmation' || proposal.status === 'pending') && <PlanChangePreview before={snapshot.current_plan} after={proposal.plan} />}
               {proposal.status === 'awaiting_confirmation' && !summary.hasChanges && <p className="negotiation-muted" role="status">{t('这份建议与当前计划相同，没有可发布的改动。')}</p>}
               {proposal.problems.length > 0 && <div><p className="negotiation-muted">{t('以下是上次校验记录，应用时会按当前需求重新检查。')}</p><ul className="negotiation-problems">{proposal.problems.map((problem) => <li key={problem}>{problem}</li>)}</ul></div>}
               <details open={proposal.status === 'awaiting_confirmation' && proposal.author_id === userId}><summary>{t('检查完整建议')}</summary><PlanPreview plan={proposal.plan} confirmed={proposal.confirmed_assumptions} token={token} tripId={tripId} /></details>
@@ -716,12 +726,12 @@ function NegotiationSession({ token, tripId, userId, ownerId, sharedRevision, on
                 {proposal.status === 'pending' && <button type="button" className="button-primary" disabled={disabled} onClick={() => { setActionError(''); setApplying({ id: proposal.id, source: 'decisions' }) }}>{t('应用建议')}</button>}
                 {(proposal.status === 'awaiting_confirmation' || proposal.status === 'pending') && <button type="button" className="button-secondary" disabled={disabled} onClick={() => void run('withdraw-proposal', () => api.withdrawPlanProposal(token, tripId, proposal.id))}>{t('撤回建议')}</button>}
               </div>}
-              {applying?.id === proposal.id && applying.source === 'decisions' && <Confirmation label={t('应用建议')} disabled={disabled} error={actionError} onCancel={() => setApplying(null)}><h4>{t('将此建议应用到当前计划？')}</h4><p>{t('当前修订')} {currentRevision} · {t('服务会重新核对当前约束，成功后生成新版本。')}</p><div className="negotiation-actions"><button type="button" className="button-secondary" disabled={disabled} onClick={() => setApplying(null)}>{t('取消')}</button><button type="button" className="button-primary" disabled={disabled} onClick={() => void run('apply-proposal', () => api.applyPlanProposal(token, tripId, proposal.id, currentRevision), (shared) => { notifyShared(shared); setApplying(null) })}>{busy === 'apply-proposal' ? t('应用中…') : t('确认应用')}</button></div></Confirmation>}
+              {applying?.id === proposal.id && applying.source === 'decisions' && <Confirmation label={t('应用建议')} disabled={disabled} error={actionError} onCancel={() => setApplying(null)}><h4>{t('将此建议应用到当前计划？')}</h4><p>{t('当前修订')} {currentRevision} · {t('服务会重新核对当前约束，成功后生成新版本。')}</p><PlanChangePreview before={snapshot.current_plan} after={proposal.plan} /><div className="negotiation-actions"><button type="button" className="button-secondary" disabled={disabled} onClick={() => setApplying(null)}>{t('取消')}</button><button type="button" className="button-primary" disabled={disabled} onClick={() => void run('apply-proposal', () => api.applyPlanProposal(token, tripId, proposal.id, currentRevision), (shared) => { notifyShared(shared); setApplying(null) })}>{busy === 'apply-proposal' ? t('应用中…') : t('确认应用')}</button></div></Confirmation>}
             </article>})}
           </section>
         </section>
         <section id={`${tabsId}-history-panel`} role="tabpanel" aria-labelledby={`${tabsId}-history`} hidden={tab !== 'history'}>
-          <VersionHistory active={tab === 'history'} token={token} tripId={tripId} currentRevision={currentRevision} disabled={disabled} run={run} onShared={notifyShared} memberName={memberName} onUnauthorized={onUnauthorized} mutationError={actionError} clearError={() => setActionError('')} />
+          <VersionHistory active={tab === 'history'} token={token} tripId={tripId} currentRevision={currentRevision} currentPlan={snapshot.current_plan} disabled={disabled} run={run} onShared={notifyShared} memberName={memberName} onUnauthorized={onUnauthorized} mutationError={actionError} clearError={() => setActionError('')} />
         </section>
       </>}
     </section>
@@ -768,7 +778,9 @@ function RequirementForm({ token, tripId, userId, snapshot, disabled, run, membe
   const [kind, setKind] = useState<Schema['MemberConstraintKind']>('required_destination')
   const [value, setValue] = useState('')
   const [budget, setBudget] = useState('')
+  const preferenceInput = useRef<HTMLTextAreaElement>(null)
   const id = useId()
+  const quickPreferences = ['节奏轻松一些', '想留时间拍照', '想尝尝当地美食']
   const constraintLabels: Array<[Schema['MemberConstraintKind'], string]> = [['earliest_date', '最早日期'], ['latest_date', '最晚日期'], ['max_budget_minor', '预算上限'], ['required_destination', '必须包含的地点']]
 
   async function submit(event: FormEvent) {
@@ -787,8 +799,17 @@ function RequirementForm({ token, tripId, userId, snapshot, disabled, run, membe
   return <section className="negotiation-section" aria-labelledby={`${id}-requirements`}>
     <h3 id={`${id}-requirements`}>{t('成员需求')}</h3>
     <p className="negotiation-muted">{t('硬性需求会参与计划校验；偏好可以继续讨论。每个人只能撤回自己的需求。')}</p>
+    <div className="negotiation-preferences" role="group" aria-label={t('这次出行的偏好')}>
+      <p>{t('这次想怎么一起玩？')}</p>
+      <div>{quickPreferences.map((preference) => <button type="button" key={preference} className="negotiation-preference" disabled={disabled} onClick={() => {
+        setStrength('soft')
+        setText((current) => current.trim() && !current.includes(t(preference)) ? `${current.trim()}；${t(preference)}`.slice(0, 1000) : current.trim() ? current : t(preference))
+        preferenceInput.current?.focus()
+      }}>{t(preference)}</button>)}</div>
+      <small>{t('选好后可继续补充，再添加到本次出行。')}</small>
+    </div>
     <ul className="negotiation-requirements">{snapshot.requirements.map((requirement) => <li className="negotiation-card" key={requirement.id}><strong>{requirement.text}</strong><small>{memberName(requirement.member_id)} · {t(requirement.strength === 'hard' ? '硬性需求' : '软性偏好')} · {t(requirement.status === 'active' ? '生效中' : '已撤回')}</small>{requirement.constraint && <p>{t(constraintLabels.find(([key]) => key === requirement.constraint?.kind)?.[1] ?? '')}：{requirement.constraint.kind === 'max_budget_minor' ? `${(requirement.constraint.amount_minor ?? 0) / 100} ${snapshot.current_plan.budget.currency}` : requirement.constraint.value}</p>}{requirement.member_id === userId && requirement.status === 'active' && <button type="button" className="quiet-link" disabled={disabled} onClick={() => void run('withdraw-requirement', () => api.withdrawRequirement(token, tripId, requirement.id))}>{t('撤回需求')}</button>}</li>)}</ul>
-    <form className="negotiation-form" onSubmit={(event) => void submit(event)}><label>{t('需求类型')}<select value={strength} onChange={(event) => setStrength(event.target.value as Schema['MemberRequirementStrength'])}><option value="soft">{t('软性偏好')}</option><option value="hard">{t('硬性需求')}</option></select></label><label>{t('需求内容')}<textarea required rows={2} value={text} maxLength={1000} onChange={(event) => setText(event.target.value)} /></label>{strength === 'hard' && <div className="negotiation-grid"><label>{t('约束类型')}<select value={kind} onChange={(event) => { setKind(event.target.value as Schema['MemberConstraintKind']); setValue('') }}>{constraintLabels.map(([key, label]) => <option key={key} value={key}>{t(label)}</option>)}</select></label>{kind === 'max_budget_minor' ? <label>{t('预算上限')} ({snapshot.current_plan.budget.currency})<input required type="number" min="0" step="0.01" value={budget} onChange={(event) => setBudget(event.target.value)} /></label> : <label>{t('约束值')}<input required type={kind.includes('date') ? 'date' : 'text'} maxLength={300} value={value} onChange={(event) => setValue(event.target.value)} /></label>}</div>}<div className="negotiation-actions"><button type="submit" className="button-primary" disabled={disabled || !text.trim()}>{t('添加需求')}</button></div></form>
+    <form className="negotiation-form" onSubmit={(event) => void submit(event)}><label>{t('需求类型')}<select value={strength} onChange={(event) => setStrength(event.target.value as Schema['MemberRequirementStrength'])}><option value="soft">{t('软性偏好')}</option><option value="hard">{t('硬性需求')}</option></select></label><label>{t('需求内容')}<textarea ref={preferenceInput} required rows={2} value={text} maxLength={1000} onChange={(event) => setText(event.target.value)} /></label>{strength === 'hard' && <div className="negotiation-grid"><label>{t('约束类型')}<select value={kind} onChange={(event) => { setKind(event.target.value as Schema['MemberConstraintKind']); setValue('') }}>{constraintLabels.map(([key, label]) => <option key={key} value={key}>{t(label)}</option>)}</select></label>{kind === 'max_budget_minor' ? <label>{t('预算上限')} ({snapshot.current_plan.budget.currency})<input required type="number" min="0" step="0.01" value={budget} onChange={(event) => setBudget(event.target.value)} /></label> : <label>{t('约束值')}<input required type={kind.includes('date') ? 'date' : 'text'} maxLength={300} value={value} onChange={(event) => setValue(event.target.value)} /></label>}</div>}<div className="negotiation-actions"><button type="submit" className="button-primary" disabled={disabled || !text.trim()}>{t('添加需求')}</button></div></form>
   </section>
 }
 
@@ -819,13 +840,14 @@ function CandidateCard({ candidate, token, tripId, disabled, run, children }: { 
   return <article className="negotiation-card" aria-label={candidate.name}><h4>{candidate.name}</h4><p className="negotiation-status">{t(candidate.status === 'resolved' ? '地点已确认' : candidate.status === 'rejected' ? '候选已拒绝' : '地点待核实')}</p>{candidate.place && <p>{candidate.place.name} · {candidate.place.address} · AMap</p>}{candidate.reason && <p>{candidate.reason}</p>}{candidate.status === 'suggested' && <details><summary>{t('核实候选地点')}</summary><div className="negotiation-form"><label>{t('地点搜索')}<input maxLength={200} value={query} onChange={(event) => setQuery(event.target.value)} /></label><label>{t('城市')}<input maxLength={100} value={city} onChange={(event) => setCity(event.target.value)} /></label><button className="button-secondary" type="button" disabled={disabled || !query.trim()} onClick={() => void run('search-place', () => api.searchPlaces(token, query.trim(), city.trim()), (result) => { setPlaces(result.places); setSelected('') })}>{t('搜索地点')}</button>{places.map((place) => <label className="negotiation-radio" key={place.id}><input type="radio" name={`${id}-place`} checked={selected === place.id} onChange={() => setSelected(place.id)} /><span>{place.name} · {place.address}</span></label>)}<button type="button" className="button-primary" disabled={disabled || !places.some((place) => place.id === selected)} onClick={() => void run('resolve-candidate', () => api.resolveCandidate(token, tripId, candidate.id, { outcome: 'resolved', place_id: selected }))}>{t('确认地点')}</button><label>{t('拒绝原因')}<textarea rows={2} maxLength={1000} value={reason} onChange={(event) => setReason(event.target.value)} /></label><button type="button" className="button-secondary" disabled={disabled} onClick={() => void run('reject-candidate', () => api.resolveCandidate(token, tripId, candidate.id, { outcome: 'rejected', ...(reason.trim() ? { reason: reason.trim() } : {}) }))}>{t('拒绝候选')}</button></div></details>}{children}</article>
 }
 
-function VersionHistory({ active, token, tripId, currentRevision, disabled, run, onShared, memberName, onUnauthorized, mutationError, clearError }: { active: boolean; token: string; tripId: string; currentRevision: number; disabled: boolean; run: Run; onShared: (shared: SharedPlan) => void; memberName: (id: string) => string; onUnauthorized: () => void; mutationError: string; clearError: () => void }) {
+function VersionHistory({ active, token, tripId, currentRevision, currentPlan, disabled, run, onShared, memberName, onUnauthorized, mutationError, clearError }: { active: boolean; token: string; tripId: string; currentRevision: number; currentPlan: PlanDraft; disabled: boolean; run: Run; onShared: (shared: SharedPlan) => void; memberName: (id: string) => string; onUnauthorized: () => void; mutationError: string; clearError: () => void }) {
   const [history, setHistory] = useState<SharedPlan[]>([])
   const [more, setMore] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [loaded, setLoaded] = useState(false)
   const [comparison, setComparison] = useState<Schema['VersionComparison'] | null>(null)
+  const [comparisonPlans, setComparisonPlans] = useState<{ before: PlanDraft; after: PlanDraft } | null>(null)
   const [restoring, setRestoring] = useState<SharedPlan | null>(null)
   const generation = useRef(0)
   const unauthorized = useRef(onUnauthorized)
@@ -864,12 +886,6 @@ function VersionHistory({ active, token, tripId, currentRevision, disabled, run,
     } finally { if (generation.current === request) setLoading(false) }
   }
 
-  const renderValue = (value: unknown) => value === undefined ? '—' : typeof value === 'string' ? value : JSON.stringify(value)
-  const pathNames: Record<string, string> = { title: '计划标题', start_date: '开始日期', end_date: '结束日期', participants: '人数', destinations: '目的地', requirements: '已记录的需要', activities: '每日安排', location: '地点', description: '说明', transport: '交通方式', budget: '预算', total_minor: '合计', items: '预算项目', lodging: '住宿', constraints: '硬性边界', assumptions: '需要你确认的假设' }
-  const pathLabel = (path: string) => path.split('/').filter(Boolean).map((part) => {
-    const decoded = part.replace(/~1/g, '/').replace(/~0/g, '~')
-    return pathNames[decoded] ? t(pathNames[decoded]) : /^\d+$/.test(decoded) ? String(Number(decoded) + 1) : decoded
-  }).join(' · ')
   return (
     <section className="negotiation-section">
       <h3>{t('版本历史')}</h3>
@@ -887,7 +903,7 @@ function VersionHistory({ active, token, tripId, currentRevision, disabled, run,
             </div>
             <details><summary>{t('查看完整版本')}</summary><PlanPreview plan={version.plan} confirmed={version.confirmed_assumptions} token={token} tripId={tripId} /></details>
             <div className="negotiation-actions">
-              <button type="button" className="button-secondary" disabled={disabled || version.revision === currentRevision} onClick={() => void run('compare', () => api.compareSharedPlan(token, tripId, version.revision, currentRevision), setComparison)}>{t('与当前版本比较')}</button>
+              <button type="button" className="button-secondary" disabled={disabled || version.revision === currentRevision} onClick={() => void run('compare', () => api.compareSharedPlan(token, tripId, version.revision, currentRevision), (result) => { setComparison(result); setComparisonPlans({ before: version.plan, after: currentPlan }) })}>{t('与当前版本比较')}</button>
               <button type="button" className="button-secondary" disabled={disabled || version.revision === currentRevision} onClick={() => { clearError(); setRestoring(version) }}>{t('恢复此版本')}</button>
             </div>
           </li>
@@ -898,7 +914,7 @@ function VersionHistory({ active, token, tripId, currentRevision, disabled, run,
         <div className="negotiation-comparison" aria-label={t('版本差异')}>
           <h4>{t('修订')} {comparison.from_revision} → {comparison.to_revision}</h4>
           {comparison.differences.length === 0 && <p>{t('这两个版本的计划内容相同。')}</p>}
-          <dl>{comparison.differences.map((difference) => <div key={difference.path}><dt>{pathLabel(difference.path)}</dt><dd><span>{renderValue(difference.before)}</span><span aria-hidden="true"> → </span><span>{renderValue(difference.after)}</span></dd></div>)}</dl>
+          {comparisonPlans && <PlanChangeList changes={comparison.differences} before={comparisonPlans.before} after={comparisonPlans.after} beforeLabel="较早版本" afterLabel="较新版本" />}
         </div>
       )}
       {restoring && (
@@ -906,6 +922,7 @@ function VersionHistory({ active, token, tripId, currentRevision, disabled, run,
           <h4>{t('确认恢复历史内容？')}</h4>
           <p>{t('目标修订')} {restoring.revision} · {t('当前修订')} {currentRevision}</p>
           <p>{t('服务会重新核对当前约束，成功后生成新版本。')}</p>
+          <PlanChangePreview before={currentPlan} after={restoring.plan} />
           <div className="negotiation-actions">
             <button type="button" className="button-secondary" disabled={disabled} onClick={() => setRestoring(null)}>{t('取消')}</button>
             <button type="button" className="button-primary" disabled={disabled} onClick={() => void run('revert', () => api.revertSharedPlan(token, tripId, currentRevision, restoring.revision), (shared) => { onShared(shared); setRestoring(null); setComparison(null) })}>{t('确认恢复')}</button>

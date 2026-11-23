@@ -108,6 +108,7 @@ export function PlanDetail({
   onPublish,
   token,
   tripId,
+  changedActivityIndices = [],
 }: {
   draft: PlanDraft
   /** Shared current plan (M2) rather than the immutable V1 snapshot. */
@@ -125,6 +126,8 @@ export function PlanDetail({
   token?: string
   /** Enables a browser-local manual cover for this trip. */
   tripId?: string
+  /** Activities changed by the latest shared save, highlighted until the next edit. */
+  changedActivityIndices?: number[]
 }) {
   const [coverVersion, setCoverVersion] = useState(0)
   const [remoteCover, setRemoteCover] = useState<TripCover | null>(null)
@@ -222,8 +225,10 @@ export function PlanDetail({
             <div className="journey-places">
               {day.activities.map((activity, index) => (
                 <article
-                  className="journey-place"
+                  className={`journey-place${changedActivityIndices.includes(activities.indexOf(activity)) ? ' activity-changed' : ''}`}
                   key={`${activity.start}-${index}`}
+                  data-activity-index={activities.indexOf(activity)}
+                  data-changed={changedActivityIndices.includes(activities.indexOf(activity)) || undefined}
                   role="button"
                   tabIndex={0}
                   aria-label={`${t('在地图中查看')} ${activity.location}`}

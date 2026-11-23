@@ -1,0 +1,31 @@
+.invite-share-field + .invite-share-field { margin-top:12px; }
+.invite-share-field > label { display:block; margin-bottom:5px; color:#5d6b59; font-size:12px; font-weight:600; }
+.invite-share-field .button-secondary { flex:none; min-height:44px; }
+.invite-share-field input { min-height:44px; }
+.invite-publish-note { margin:0 0 16px; padding:14px; border:1px solid #d7e7d7; border-radius:10px; color:#47684d; background:#f2f8f1; font-size:13px; line-height:1.6; }
+.invite-publish-note p { margin:6px 0 12px; }
+.invite-publish-note .button-secondary { min-height:44px; }
+.invite-local-note { margin:0 0 14px; color:#735f37; font-size:12px; line-height:1.6; }
+.invite-dialog { box-sizing:border-box; border-radius:20px; background:#fffefa; }
+.invite-dialog .dialog-copy { margin-bottom:18px; }
+.invite-steps { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin:0 0 22px; padding:0; list-style:none; }
+.invite-steps li { min-width:0; }
+.invite-steps li > span { display:grid; place-items:center; width:26px; height:26px; margin-bottom:8px; border-radius:50%; color:#698254; background:#eaf1e2; font-size:12px; font-weight:650; }
+.invite-steps strong { color:#4c6342; font-size:13px; }
+.invite-steps p { margin:5px 0 0; color:#6b785f; font-size:12px; line-height:1.6; }
+.invite-share-hint { margin:16px 0 0; color:#547144; font-size:13px; line-height:1.6; }
+.invite-help { margin-top:18px; border-top:1px solid var(--line); padding-top:14px; color:#64735c; font-size:12px; }
+.invite-help summary { width:fit-content; cursor:pointer; }
+.invite-help .invite-facts { margin:10px 0 0; font-size:12px; }
+.invite-dialog :focus-visible { outline:3px solid #9db889; outline-offset:3px; }
+@media (max-width:400px) {
+  .invite-dialog { padding:20px; }
+  .invite-steps { grid-template-columns:1fr; gap:12px; }
+  .invite-steps li { display:grid; grid-template-columns:26px 1fr; column-gap:10px; align-items:center; }
+  .invite-steps li > span { grid-row:span 2; margin-bottom:0; }
+  .invite-steps p { margin-top:2px; }
+  .invite-share-field .invite-link-field { flex-wrap:wrap; }
+  .invite-share-field input { box-sizing:border-box; flex-basis:100%; width:100%; }
+  .invite-share-field .button-secondary { width:100%; }
+  .invite-dialog .invite-row-meta { align-items:flex-start; flex-direction:column; }
+}
