@@ -11,6 +11,8 @@ export default defineConfig(({ mode }) => {
       host: '127.0.0.1',
       port: 5173,
       strictPort: true,
+      // /mnt/c is a Windows mount; inotify events are unreliable there.
+      watch: { usePolling: true, interval: 300 },
       proxy: {
         '/health': backendURL,
         '/ready': backendURL,

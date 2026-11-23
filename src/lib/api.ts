@@ -14,7 +14,7 @@ type LoginBody = paths['/sessions']['post']['requestBody']['content']['applicati
 type CreateTripBody = paths['/trips']['post']['requestBody']['content']['application/json']
 type UpdateIdeaBody = paths['/trips/{id}/idea']['put']['requestBody']['content']['application/json']
 type DiscussBody = paths['/trips/{id}/messages']['post']['requestBody']['content']['application/json']
-type ConfirmBody = paths['/trips/{id}/todos/confirmations']['put']['requestBody']['content']['application/json']
+type ConfirmBody = paths['/trips/{id}/assumptions']['put']['requestBody']['content']['application/json']
 type PublishBody = paths['/trips/{id}/plan']['post']['requestBody']['content']['application/json']
 type SharedPlan = components['schemas']['SharedPlan']
 type SaveSharedPlanBody = components['schemas']['SaveSharedPlanRequest']
@@ -36,7 +36,16 @@ type PlanProposal = components['schemas']['PlanProposal']
 type CreatePlanProposalBody = components['schemas']['CreatePlanProposalRequest']
 type PlanAssistantBody = components['schemas']['PlanAssistantRequest']
 type VersionComparison = components['schemas']['VersionComparison']
-type StaticMapBody = paths['/maps/static']['post']['requestBody']['content']['application/json']
+type MediaImageList = components['schemas']['MediaImageList']
+type GlobalPlaceList = components['schemas']['GlobalPlaceList']
+type TripCover = components['schemas']['TripCover']
+type SaveTripCoverBody = components['schemas']['SaveTripCoverRequest']
+type TripPlace = components['schemas']['TripPlace']
+type TripPlaceList = components['schemas']['TripPlaceList']
+type ResolveTripPlaceBody = components['schemas']['ResolveTripPlaceRequest']
+type TripImage = components['schemas']['TripImage']
+type TripImageList = components['schemas']['TripImageList']
+type ResolveTripImageBody = components['schemas']['ResolveTripImageRequest']
 type WalkingRouteBody = paths['/routes/walking']['post']['requestBody']['content']['application/json']
 type WalkingRoute = components['schemas']['WalkingRoute']
 
@@ -98,43 +107,6 @@ type RequestOptions = {
   signal?: AbortSignal
 }
 
-const MAX_MAP_IMAGE_BYTES = 4 * 1024 * 1024
-const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10]
-
-async function readMapImage(response: Response): Promise<Blob> {
-  const invalidImage = () => new ApiError({ status: 502, code: 'invalid_image', inputSaved: false })
-  const contentType = response.headers.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase()
-  const declaredSize = Number(response.headers.get('Content-Length'))
-  if (contentType !== 'image/png' || declaredSize > MAX_MAP_IMAGE_BYTES || !response.body) {
-    await response.body?.cancel()
-    throw invalidImage()
-  }
-
-  const reader = response.body.getReader()
-  const chunks: ArrayBuffer[] = []
-  let size = 0
-  try {
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      size += value.byteLength
-      if (size > MAX_MAP_IMAGE_BYTES) {
-        await reader.cancel()
-        throw invalidImage()
-      }
-      chunks.push(value.slice().buffer)
-    }
-  } finally {
-    reader.releaseLock()
-  }
-
-  if (size < PNG_SIGNATURE.length) throw invalidImage()
-  const image = new Blob(chunks, { type: 'image/png' })
-  const signature = new Uint8Array(await image.slice(0, PNG_SIGNATURE.length).arrayBuffer())
-  if (!PNG_SIGNATURE.every((byte, index) => signature[index] === byte)) throw invalidImage()
-  return image
-}
-
 export class ApiClient {
   private readonly fetcher: FetchLike
   private readonly baseUrl: string
@@ -142,6 +114,12 @@ export class ApiClient {
   constructor(fetcher: FetchLike = platformFetch, baseUrl = platform.apiBaseUrl) {
     this.fetcher = fetcher
     this.baseUrl = baseUrl
+  }
+
+  /** Resolve a same-origin media content path through the configured API origin. */
+  assetUrl(path: string) {
+    if (/^https?:\/\//.test(path)) return path
+    return `${this.baseUrl}${path}`
   }
 
   private async exchange<T>(
@@ -275,9 +253,53 @@ export class ApiClient {
     return this.request<Trip>(`/trips/${encodeURIComponent(id)}`, { token })
   }
 
+  pinTrip(token: string, id: string) {
+    return this.request<void>(`/trips/${encodeURIComponent(id)}/pin`, { method: 'PUT', token })
+  }
+
+  unpinTrip(token: string, id: string) {
+    return this.request<void>(`/trips/${encodeURIComponent(id)}/pin`, { method: 'DELETE', token })
+  }
+
+  removeTrip(token: string, id: string) {
+    return this.request<{ removed: 'trip' | 'left' }>(`/trips/${encodeURIComponent(id)}`, { method: 'DELETE', token })
+  }
+
+  getTripCover(token: string, id: string) {
+    return this.request<TripCover>(`/trips/${encodeURIComponent(id)}/cover`, { token })
+  }
+
+  saveTripCover(token: string, id: string, body: SaveTripCoverBody) {
+    return this.request<TripCover>(`/trips/${encodeURIComponent(id)}/cover`, { method: 'PUT', token, body, timeoutMs: 30_000 })
+  }
+
+  deleteTripCover(token: string, id: string) {
+    return this.request<void>(`/trips/${encodeURIComponent(id)}/cover`, { method: 'DELETE', token })
+  }
+
   updateIdea(token: string, trip: Trip, body: UpdateIdeaBody) {
     return this.request<Trip>(`/trips/${encodeURIComponent(trip.id)}/idea`, {
       method: 'PUT', token, body,
+    })
+  }
+
+  listTripPlaces(token: string, tripId: string) {
+    return this.request<TripPlaceList>(`/trips/${encodeURIComponent(tripId)}/places`, { token })
+  }
+
+  resolveTripPlace(token: string, tripId: string, key: string, body: ResolveTripPlaceBody, signal?: AbortSignal) {
+    return this.request<TripPlace>(`/trips/${encodeURIComponent(tripId)}/places/${encodeURIComponent(key)}`, {
+      method: 'PUT', token, body, timeoutMs: 70_000, signal,
+    })
+  }
+
+  listTripImages(token: string, tripId: string) {
+    return this.request<TripImageList>(`/trips/${encodeURIComponent(tripId)}/images`, { token })
+  }
+
+  resolveTripImage(token: string, tripId: string, key: string, body: ResolveTripImageBody, signal?: AbortSignal) {
+    return this.request<TripImage>(`/trips/${encodeURIComponent(tripId)}/images/${encodeURIComponent(key)}`, {
+      method: 'PUT', token, body, timeoutMs: 40_000, signal,
     })
   }
 
@@ -291,8 +313,8 @@ export class ApiClient {
     })
   }
 
-  confirmTodos(token: string, tripId: string, body: ConfirmBody) {
-    return this.request<PlanningState>(`/trips/${encodeURIComponent(tripId)}/todos/confirmations`, {
+  confirmAssumptions(token: string, tripId: string, body: ConfirmBody) {
+    return this.request<PlanningState>(`/trips/${encodeURIComponent(tripId)}/assumptions`, {
       method: 'PUT', token, body,
     })
   }
@@ -379,8 +401,36 @@ export class ApiClient {
     return route
   }
 
-  renderStaticMap(token: string, body: StaticMapBody, signal?: AbortSignal): Promise<Blob> {
-    return this.exchange('/maps/static', { method: 'POST', token, body, signal }, 'image/png', readMapImage)
+  searchImages(token: string, params: {
+    query: string
+    kind?: 'place' | 'destination' | 'activity' | 'lodging'
+    limit?: number
+    city?: string
+    country?: string
+    localQuery?: string
+    signal?: AbortSignal
+  }) {
+    const { query, kind = 'place', limit = 3, city, country, localQuery, signal } = params
+    const search = new URLSearchParams({ query, kind, limit: String(limit) })
+    if (city?.trim()) search.set('city', city.trim())
+    if (country?.trim()) search.set('country', country.trim().toUpperCase())
+    if (localQuery?.trim()) search.set('local_query', localQuery.trim())
+    return this.request<MediaImageList>(`/media/images?${search}`, { token, signal, timeoutMs: 15_000 })
+  }
+
+  getWeather(token: string, query: string, days = 10) {
+    const params = new URLSearchParams({ query, days: String(days) })
+    return this.request<components['schemas']['WeatherForecast']>(`/weather?${params}`, { token, timeoutMs: 15_000 })
+  }
+
+  getWeatherHistory(token: string, query: string, startDate: string, endDate: string) {
+    const params = new URLSearchParams({ query, start_date: startDate, end_date: endDate })
+    return this.request<components['schemas']['WeatherForecast']>(`/weather/history?${params}`, { token, timeoutMs: 15_000 })
+  }
+
+  searchGlobalPlaces(token: string, query: string, city = '', country = '', limit = 3) {
+    const params = new URLSearchParams({ query, limit: String(limit), ...(city ? { city } : {}), ...(country ? { country } : {}) })
+    return this.request<GlobalPlaceList>(`/places/global?${params}`, { token, timeoutMs: 15_000 })
   }
 
   assistPlan(token: string, tripId: string, body: PlanAssistantBody, signal?: AbortSignal) {

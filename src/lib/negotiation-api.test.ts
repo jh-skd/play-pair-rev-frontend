@@ -55,7 +55,7 @@ describe('M3 negotiation API contract', () => {
     await client.createCandidate('token', 'trip-1', { name: 'West Lake', source_message_ids: ['message-1'] })
     await client.resolveCandidate('token', 'trip-1', 'candidate-1', { outcome: 'resolved', place_id: 'amap-place-1' })
     await client.searchPlaces('token', 'West Lake', 'Hangzhou')
-    await client.createPlanProposal('token', 'trip-1', { plan: {} as never, confirmed_todos: [] })
+    await client.createPlanProposal('token', 'trip-1', { plan: {} as never, confirmed_assumptions: [] })
     await client.confirmPlanProposal('token', 'trip-1', 'proposal-1')
     await client.applyPlanProposal('token', 'trip-1', 'proposal-1', 8)
     await client.getSharedPlanHistory('token', 'trip-1', 10, 5)

@@ -2,6 +2,7 @@ import { test, expect, discussionMessage, exampleCandidate, openNegotiation } fr
 
 test('member message acknowledgement clears pending feedback before a slow snapshot refresh', async ({ page, negotiation }) => {
   const workspace = await openNegotiation(page)
+  await workspace.getByRole('tab', { name: 'Discussion', exact: true }).click()
   const post = negotiation.hold('POST', '/trips/trip-a/discussion/messages')
   const refresh = negotiation.hold('GET', '/trips/trip-a/negotiation')
   const composer = workspace.getByRole('textbox', { name: 'Message to members', exact: true })
@@ -32,6 +33,7 @@ for (const scenario of [
   test(`a confirmed member message ${scenario.name}`, async ({ page, negotiation }) => {
     negotiation.snapshots.get('trip-a')!.candidates = [exampleCandidate()]
     const workspace = await openNegotiation(page)
+  await workspace.getByRole('tab', { name: 'Discussion', exact: true }).click()
     const post = negotiation.hold('POST', '/trips/trip-a/discussion/messages')
     const composer = workspace.getByRole('textbox', { name: 'Message to members', exact: true })
     const reference = workspace.getByRole('combobox', { name: 'Reference', exact: true })
@@ -50,6 +52,7 @@ for (const scenario of [
 
 test('a failed snapshot after a confirmed member message does not restore or resend it', async ({ page, negotiation }) => {
   const workspace = await openNegotiation(page)
+  await workspace.getByRole('tab', { name: 'Discussion', exact: true }).click()
   const refresh = negotiation.hold('GET', '/trips/trip-a/negotiation')
   const composer = workspace.getByRole('textbox', { name: 'Message to members', exact: true })
   await composer.fill('This message was accepted by the server.')
@@ -65,6 +68,7 @@ test('a failed snapshot after a confirmed member message does not restore or res
 
 test('a failed member POST restores its content without waiting for the snapshot read', async ({ page, negotiation }) => {
   const workspace = await openNegotiation(page)
+  await workspace.getByRole('tab', { name: 'Discussion', exact: true }).click()
   const post = negotiation.hold('POST', '/trips/trip-a/discussion/messages')
   const refresh = negotiation.hold('GET', '/trips/trip-a/negotiation')
   const composer = workspace.getByRole('textbox', { name: 'Message to members', exact: true })
@@ -86,6 +90,7 @@ test('a failed member POST restores its content without waiting for the snapshot
 test('a failed member message keeps a newer draft and restores its original revision after the shared plan advances', async ({ page, negotiation }) => {
   negotiation.snapshots.get('trip-a')!.candidates = [exampleCandidate()]
   const workspace = await openNegotiation(page)
+  await workspace.getByRole('tab', { name: 'Discussion', exact: true }).click()
   const post = negotiation.hold('POST', '/trips/trip-a/discussion/messages')
   const refresh = negotiation.hold('GET', '/trips/trip-a/negotiation')
   const composer = workspace.getByRole('textbox', { name: 'Message to members', exact: true })
@@ -128,6 +133,7 @@ test('a failed member message keeps a newer draft and restores its original revi
 test('a reference selected for the next draft is not replaced by automatic failure recovery', async ({ page, negotiation }) => {
   negotiation.snapshots.get('trip-a')!.candidates = [exampleCandidate()]
   const workspace = await openNegotiation(page)
+  await workspace.getByRole('tab', { name: 'Discussion', exact: true }).click()
   const post = negotiation.hold('POST', '/trips/trip-a/discussion/messages')
   const composer = workspace.getByRole('textbox', { name: 'Message to members', exact: true })
   const reference = workspace.getByRole('combobox', { name: 'Reference', exact: true })

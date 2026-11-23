@@ -48,3 +48,16 @@ export function formatActivityDateRange(start: string, end: string, timeZone?: s
   const endDate = formatDateInTimezone(end, timeZone)
   return startDate === endDate ? startDate : `${startDate} – ${endDate}`
 }
+
+/** Calendar day key in the plan timezone, used to group activities without UTC drift. */
+export function dateKeyInTimezone(value: string, timeZone?: string) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value.slice(0, 10)
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date)
+    const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((item) => item.type === type)?.value ?? ''
+    return `${part('year')}-${part('month')}-${part('day')}`
+  } catch {
+    return value.slice(0, 10)
+  }
+}

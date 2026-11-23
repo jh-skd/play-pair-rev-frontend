@@ -9,6 +9,7 @@ test('discussion pages are chronological, deduplicated, and member messages pres
   snapshot.messages = Array.from({ length: 100 }, (_, index) => discussionMessage(101 + index)).reverse()
   negotiation.olderMessages = [discussionMessage(101), discussionMessage(100), discussionMessage(99)]
   const workspace = await openNegotiation(page)
+  await workspace.getByRole('tab', { name: 'Discussion', exact: true }).click()
   const messages = workspace.getByRole('list', { name: 'Member discussion', exact: true })
   await expect(messages.getByRole('listitem')).toHaveCount(100)
   await workspace.getByRole('button', { name: 'Load earlier discussion', exact: true }).click()
@@ -33,6 +34,7 @@ test('discussion pages are chronological, deduplicated, and member messages pres
 test('unchanged cursor polls keep the discussion and unsent input intact', async ({ page, negotiation }) => {
   await page.clock.install()
   const workspace = await openNegotiation(page)
+  await workspace.getByRole('tab', { name: 'Discussion', exact: true }).click()
   const draft = workspace.getByRole('textbox', { name: 'Message to members', exact: true })
   await draft.fill('Still deciding, do not send this yet.')
   const initial = negotiation.count('GET', '/trips/trip-a/negotiation')
@@ -53,6 +55,7 @@ test('a delayed trip-A snapshot cannot populate trip-B negotiation', async ({ pa
   await page.locator('a[href="/trips/trip-b"]').filter({ visible: true }).click()
   await page.getByRole('button', { name: 'Negotiation workspace', exact: true }).filter({ visible: true }).click()
   const second = page.getByRole('region', { name: 'Shared negotiation', exact: true })
+  await second.getByRole('tab', { name: 'Discussion', exact: true }).click()
   await expect(second.getByRole('list', { name: 'Member discussion', exact: true }).getByText('Only trip B discussion', { exact: true })).toBeVisible()
   await pending.respond({ ...negotiation.snapshots.get('trip-a')!, messages: [discussionMessage(999, 'Late private trip-A content')] })
   await expect(second.getByText('Late private trip-A content', { exact: true })).toHaveCount(0)
@@ -143,7 +146,7 @@ test('manual suggestions remain private until explicitly shared and applied in s
   await editor.getByRole('button', { name: 'Save private suggestion', exact: true }).click()
   const proposal = workspace.getByRole('article', { name: 'My weekend suggestion', exact: true })
   await expect(proposal.getByText(/Private/)).toBeVisible()
-  expect(negotiation.matching('POST', '/trips/trip-a/plan-proposals')[0].body).toMatchObject({ plan: { title: 'My weekend suggestion' }, confirmed_todos: ['arrival'] })
+  expect(negotiation.matching('POST', '/trips/trip-a/plan-proposals')[0].body).toMatchObject({ plan: { title: 'My weekend suggestion' }, confirmed_assumptions: ['arrival'] })
   expect(negotiation.count('POST', '/trips/trip-a/plan-proposals/proposal-example/confirm')).toBe(0)
   expect(negotiation.count('POST', '/trips/trip-a/plan-proposals/proposal-example/apply')).toBe(0)
   await proposal.getByRole('button', { name: 'Confirm and share suggestion', exact: true }).click()
@@ -178,9 +181,9 @@ test('AI suggestions need author confirmation and do not replace the current pla
 
 test('a private AI preview preserves recorded unchecked assumptions before and after sharing', async ({ page, negotiation }) => {
   const plan = examplePlan('AI idea with an unresolved lunch venue')
-  plan.todos.push({ id: 'lunch', kind: 'confirmation', subject: 'general', title: 'The lunch venue can seat our whole group.', description: '', status: 'pending', blocks_publish: true })
+  plan.assumptions.push({ id: 'lunch', text: 'The lunch venue can seat our whole group.' })
   negotiation.snapshots.get('trip-a')!.proposals = [exampleProposal({
-    source: 'ai', plan, confirmed_todos: ['arrival'], problems: ['Lunch venue is not yet confirmed.'],
+    source: 'ai', plan, confirmed_assumptions: ['arrival'], problems: ['Lunch venue is not yet confirmed.'],
   })]
   const workspace = await openNegotiation(page)
   await workspace.getByRole('tab', { name: 'Decisions', exact: true }).click()
@@ -262,6 +265,17 @@ test('a late shared-plan poll cannot roll back a successful application or its n
   await expect(revision).toContainText('Revision 6')
   expect(negotiation.matching('POST', '/trips/trip-a/plan-proposals/first-proposal/apply')[0].body).toEqual({ revision: 4 })
   expect(negotiation.matching('POST', '/trips/trip-a/plan-proposals/second-proposal/apply')[0].body).toEqual({ revision: 5 })
+})
+
+test('the plan page opens the AI suggestion flow without sending a request', async ({ page, negotiation }) => {
+  await page.goto('/trips/trip-a')
+  await expect(page.getByRole('region', { name: 'Plan', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Edit with AI', exact: true }).click()
+
+  const workspace = page.getByRole('region', { name: 'Shared negotiation', exact: true })
+  await expect(workspace.getByRole('tab', { name: 'AI chat', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(workspace.getByRole('textbox', { name: 'Describe the change you want', exact: true })).toHaveValue('Suggest changes based on this plan.')
+  expect(negotiation.calls.filter((call) => call.path.endsWith('/assistant/plan'))).toEqual([])
 })
 
 test('a joined member can return from negotiation to the visible current plan through the workbench', async ({ page }) => {
@@ -351,11 +365,14 @@ test('a denied initial snapshot shows its error without exposing discussion or m
   await expect(workspace.getByRole('list', { name: 'Member discussion', exact: true })).toHaveCount(0)
   await expect(workspace.getByText('Let us keep the afternoon free.', { exact: true })).toHaveCount(0)
   await expect(workspace.getByRole('button', { name: 'Send to members', exact: true })).toHaveCount(0)
-  expect(negotiation.calls.filter((call) => ['POST', 'PUT', 'DELETE'].includes(call.method))).toEqual([])
+  // Place and cover resolution writes are background enrichment of the already-visible plan, not member mutations.
+  const automaticEnrichment = (path: string) => /^\/trips\/[^/]+\/(places\/|images\/)/.test(path)
+  expect(negotiation.calls.filter((call) => ['POST', 'PUT', 'DELETE'].includes(call.method) && !automaticEnrichment(call.path))).toEqual([])
 })
 
 test('an expired polling session removes the previous negotiation and unsent input', async ({ page, negotiation }) => {
   const workspace = await openNegotiation(page)
+  await workspace.getByRole('tab', { name: 'Discussion', exact: true }).click()
   await workspace.getByRole('textbox', { name: 'Message to members', exact: true }).fill('Private unsent message for this account only')
   negotiation.handlers.set('GET /trips/trip-a/negotiation', async (route) => { await route.fulfill({ status: 401, json: { error: 'unauthenticated' } }) })
   await workspace.getByRole('button', { name: 'Refresh negotiation', exact: true }).click()
@@ -374,6 +391,7 @@ test('failed AI calls show their recorded failure, retain the prompt, and never 
     await route.fulfill({ status: 503, json: { error: 'dependency_unavailable', input_saved: true } })
   })
   const workspace = await openNegotiation(page)
+  await workspace.getByRole('tab', { name: 'Discussion', exact: true }).click()
   const prompt = workspace.getByRole('textbox', { name: 'Question for AI', exact: true })
   await prompt.fill('Please summarize the unresolved arrival time.')
   await workspace.getByRole('button', { name: 'Ask AI', exact: true }).click()
@@ -388,6 +406,7 @@ test('AI proof-of-work can be cancelled without replaying the AI operation or lo
   negotiation.handlers.set('POST /trips/trip-a/discussion/ai', async (route) => { await route.fulfill({ status: 403, json: { error: 'pow_required' } }) })
   negotiation.handlers.set('POST /pow/challenges', async (route) => { await route.fulfill({ json: { nonce: 'm'.repeat(64), purpose: 'ai_discussion', difficulty: 64, expires_at: new Date(Date.now() + 300000).toISOString() } }) })
   const workspace = await openNegotiation(page)
+  await workspace.getByRole('tab', { name: 'Discussion', exact: true }).click()
   const prompt = workspace.getByRole('textbox', { name: 'Question for AI', exact: true })
   await prompt.fill('Summarize our discussion.')
   await workspace.getByRole('button', { name: 'Ask AI', exact: true }).click()
@@ -422,4 +441,273 @@ test('the English workspace fits narrow screens, supports keyboard tabs, and swi
   await expect(page.getByRole('region', { name: '共同协商', exact: true }).getByRole('tab', { name: '协商决策', exact: true })).toBeVisible()
   await expect(page.getByRole('region', { name: '共同协商', exact: true }).getByRole('button', { name: '添加需求', exact: true })).toBeVisible()
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN')
+})
+
+test('the default assistant chat previews only changed rows and keeps publishing separate from applying', async ({ page, negotiation }) => {
+  const snapshot = negotiation.snapshots.get('trip-a')!
+  const base = examplePlan('Hokkaido winter')
+  base.end_date = '2026-11-08'
+  base.activities.push({ start: '2026-11-08T09:30:00+08:00', end: '2026-11-08T10:30:00+08:00', location: 'Nijo Market', description: 'Breakfast market.', transport: 'Walk' })
+  snapshot.current_plan = base
+  negotiation.shared.get('trip-a')!.plan = base
+  const before = negotiation.shared.get('trip-a')!.revision
+  negotiation.handlers.set('POST /trips/trip-a/assistant/plan', async (route, call) => {
+    const body = call.body as Schema['PlanAssistantRequest']
+    expect(body.instruction).toContain('market')
+    expect(body.base_proposal_id).toBeUndefined()
+    const next = structuredClone(base)
+    next.activities[1] = { ...next.activities[1], start: '2026-11-08T12:00:00+08:00', end: '2026-11-08T13:00:00+08:00' }
+    const proposal = exampleProposal({ id: 'proposal-market', source: 'ai', plan: next })
+    snapshot.proposals.push(proposal)
+    negotiation.touch('trip-a')
+    await route.fulfill({ status: 201, json: proposal })
+  })
+
+  const workspace = await openNegotiation(page)
+  const input = workspace.getByRole('textbox', { name: 'Describe the change you want', exact: true })
+  await expect(input).toBeVisible()
+  await expect(workspace.getByText('Only you can see this suggestion until you confirm and share it.', { exact: true })).toBeVisible()
+  await input.fill('Move the market to midday on day two.')
+  await workspace.getByRole('button', { name: 'Send to AI', exact: true }).click()
+
+  const card = workspace.getByRole('article', { name: 'Change preview', exact: true })
+  await expect(card).toBeVisible()
+  await expect(card.getByText('Day 2: Nijo Market moved from 09:30–10:30 to 12:00–13:00.', { exact: true })).toBeVisible()
+  await expect(card.getByRole('textbox', { name: 'Plan title', exact: true })).toHaveCount(0)
+  await expect(card.getByRole('button', { name: 'Apply suggestion', exact: true })).toHaveCount(0)
+
+  await card.getByRole('button', { name: 'Confirm and share suggestion', exact: true }).click()
+  await expect(card.getByText(/Public · Pending/)).toBeVisible()
+  await expect(card.getByRole('button', { name: 'Apply suggestion', exact: true })).toBeVisible()
+  expect(negotiation.shared.get('trip-a')!.revision).toBe(before)
+})
+
+test('continuing a private suggestion sends the draft id and replaces the old draft', async ({ page, negotiation }) => {
+  const snapshot = negotiation.snapshots.get('trip-a')!
+  const base = examplePlan('Hokkaido winter')
+  base.end_date = '2026-11-08'
+  base.activities.push({ start: '2026-11-08T09:30:00+08:00', end: '2026-11-08T10:30:00+08:00', location: 'Nijo Market', description: 'Breakfast market.', transport: 'Walk' })
+  snapshot.current_plan = base
+  negotiation.shared.get('trip-a')!.plan = base
+  let round = 0
+  negotiation.handlers.set('POST /trips/trip-a/assistant/plan', async (route, call) => {
+    const body = call.body as Schema['PlanAssistantRequest']
+    round++
+    if (round === 1) expect(body.base_proposal_id).toBeUndefined()
+    else expect(body.base_proposal_id).toBe('proposal-market')
+    const next = structuredClone(base)
+    next.activities[1] = { ...next.activities[1], start: round === 1 ? '2026-11-08T12:00:00+08:00' : '2026-11-08T13:00:00+08:00', end: round === 1 ? '2026-11-08T13:00:00+08:00' : '2026-11-08T14:00:00+08:00' }
+    const proposal = exampleProposal({ id: round === 1 ? 'proposal-market' : 'proposal-market-2', source: 'ai', plan: next })
+    snapshot.proposals.push(proposal)
+    negotiation.touch('trip-a')
+    await route.fulfill({ status: 201, json: proposal })
+  })
+
+  const workspace = await openNegotiation(page)
+  const input = workspace.getByRole('textbox', { name: 'Describe the change you want', exact: true })
+  await input.fill('Move the market to midday on day two.')
+  await workspace.getByRole('button', { name: 'Send to AI', exact: true }).click()
+  const first = workspace.getByRole('article', { name: 'Change preview', exact: true })
+  await expect(first.getByText(/Day 2: Nijo Market moved/)).toBeVisible()
+  await first.getByRole('button', { name: 'Keep adjusting', exact: true }).click()
+  await expect(workspace.getByText('Adjusting your previous private suggestion.', { exact: true })).toBeVisible()
+  await input.fill('Make it one hour later again.')
+  await workspace.getByRole('button', { name: 'Send to AI', exact: true }).click()
+  await expect(workspace.getByRole('article', { name: 'Change preview', exact: true })).toHaveCount(1)
+  await expect.poll(() => snapshot.proposals.find((item) => item.id === 'proposal-market')?.status).toBe('withdrawn')
+})
+
+test('a failed AI request keeps the input and manual editing continues from the private draft', async ({ page, negotiation }) => {
+  const snapshot = negotiation.snapshots.get('trip-a')!
+  const base = examplePlan('Hokkaido winter')
+  base.end_date = '2026-11-08'
+  base.activities.push({ start: '2026-11-08T09:30:00+08:00', end: '2026-11-08T10:30:00+08:00', location: 'Nijo Market', description: 'Breakfast market.', transport: 'Walk' })
+  snapshot.current_plan = base
+  negotiation.shared.get('trip-a')!.plan = base
+  let calls = 0
+  negotiation.handlers.set('POST /trips/trip-a/assistant/plan', async (route) => {
+    calls++
+    if (calls === 1) {
+      const draft = structuredClone(base)
+      draft.title = 'AI private suggestion'
+      draft.activities[1] = { ...draft.activities[1], start: '2026-11-08T12:00:00+08:00', end: '2026-11-08T13:00:00+08:00' }
+      const proposal = exampleProposal({ id: 'proposal-draft', source: 'ai', plan: draft })
+      snapshot.proposals.push(proposal)
+      negotiation.touch('trip-a')
+      await route.fulfill({ status: 201, json: proposal })
+      return
+    }
+    await route.fulfill({ status: 503, json: { error: 'dependency unavailable' } })
+  })
+
+  const workspace = await openNegotiation(page)
+  const input = workspace.getByRole('textbox', { name: 'Describe the change you want', exact: true })
+  await input.fill('Move the market to midday on day two.')
+  await workspace.getByRole('button', { name: 'Send to AI', exact: true }).click()
+  await expect(workspace.getByRole('article', { name: 'Change preview', exact: true })).toBeVisible()
+
+  await input.fill('Make the afternoon lighter too.')
+  await workspace.getByRole('button', { name: 'Send to AI', exact: true }).click()
+  await expect(workspace.getByText('AI could not finish this change. Your input is kept; retry or switch to manual editing.', { exact: true })).toBeVisible()
+  await expect(input).toHaveValue('Make the afternoon lighter too.')
+
+  await workspace.getByRole('button', { name: 'Switch to manual', exact: true }).click()
+  const editor = workspace.getByRole('form', { name: 'Suggest plan changes', exact: true })
+  await expect(editor).toBeVisible()
+  await expect(editor.getByRole('textbox', { name: 'Plan title', exact: true })).toHaveValue('AI private suggestion')
+  await editor.getByRole('textbox', { name: 'Plan title', exact: true }).fill('AI private suggestion, edited by hand')
+  await editor.getByRole('button', { name: 'Save private suggestion', exact: true }).click()
+  await expect(workspace.getByRole('article', { name: 'Change preview', exact: true })).toHaveCount(1)
+  await expect(workspace.getByRole('button', { name: 'Confirm and share suggestion', exact: true }).last()).toBeVisible()
+})
+
+test('a vague request asks one clarifying question and offers a decision', async ({ page, negotiation }) => {
+  const workspace = await openNegotiation(page)
+  const input = workspace.getByRole('textbox', { name: 'Describe the change you want', exact: true })
+  await input.fill('改一下')
+  await workspace.getByRole('button', { name: 'Send to AI', exact: true }).click()
+  await expect(workspace.getByText('Which day or activity should change? For example: no early start on day two; move the market to midday.', { exact: true })).toBeVisible()
+  expect(negotiation.count('POST', '/trips/trip-a/assistant/plan')).toBe(0)
+  await expect(workspace.getByRole('button', { name: 'You decide', exact: true }).first()).toBeVisible()
+})
+
+test('a generic request with several matching rows asks which one before calling AI', async ({ page, negotiation }) => {
+  const snapshot = negotiation.snapshots.get('trip-a')!
+  const base = examplePlan('Two markets')
+  base.end_date = '2026-11-08'
+  base.activities = [
+    { start: '2026-11-07T09:30:00+08:00', end: '2026-11-07T11:00:00+08:00', location: '西湖市场', description: 'Breakfast.', transport: 'Walk' },
+    { start: '2026-11-08T09:30:00+08:00', end: '2026-11-08T11:00:00+08:00', location: 'Nijo Market 海鲜市场', description: 'Lunch.', transport: 'Walk' },
+  ]
+  snapshot.current_plan = base
+  negotiation.shared.get('trip-a')!.plan = base
+  const workspace = await openNegotiation(page)
+  const input = workspace.getByRole('textbox', { name: 'Describe the change you want', exact: true })
+  await input.fill('把市场挪到中午')
+  await workspace.getByRole('button', { name: 'Send to AI', exact: true }).click()
+  await expect(workspace.getByText(/Which activity do you mean\?/)).toBeVisible()
+  expect(negotiation.count('POST', '/trips/trip-a/assistant/plan')).toBe(0)
+})
+
+test('a uniquely named replacement edits that row without asking which activity', async ({ page, negotiation }) => {
+  const snapshot = negotiation.snapshots.get('trip-a')!
+  const base = examplePlan('Hokkaido winter')
+  base.timezone = 'Asia/Tokyo'
+  base.start_date = '2026-11-07'
+  base.end_date = '2026-11-08'
+  base.activities = [
+    { start: '2026-11-08T09:30:00+09:00', end: '2026-11-08T12:00:00+09:00', location: '札幌・大通公园', description: 'Morning walk.', transport: 'Walk' },
+    { start: '2026-11-08T13:30:00+09:00', end: '2026-11-08T17:00:00+09:00', location: '白色恋人公园（西区）', description: 'Chocolate factory.', transport: 'Metro' },
+  ]
+  snapshot.current_plan = base
+  negotiation.shared.get('trip-a')!.plan = base
+  negotiation.handlers.set('POST /trips/trip-a/assistant/plan', async (route, call) => {
+    const body = call.body as Schema['PlanAssistantRequest']
+    expect(body.instruction).toContain('白色恋人公园（西区）')
+    expect(body.instruction).toContain('保留原来的日期和时段')
+    const next = structuredClone(base)
+    next.activities[1] = { ...next.activities[1], location: '円山公園（中央区）' }
+    const proposal = exampleProposal({ id: 'proposal-replace', source: 'ai', plan: next, confirmed_assumptions: [] })
+    snapshot.proposals.push(proposal)
+    negotiation.touch('trip-a')
+    await route.fulfill({ status: 201, json: proposal })
+  })
+
+  const workspace = await openNegotiation(page)
+  const input = workspace.getByRole('textbox', { name: 'Describe the change you want', exact: true })
+  await input.fill('帮我把白色恋人公园换成附近别的景点')
+  await workspace.getByRole('button', { name: 'Send to AI', exact: true }).click()
+
+  await expect(workspace.getByText(/Which activity do you mean\?/)).toHaveCount(0)
+  const card = workspace.getByRole('article', { name: 'Change preview', exact: true })
+  await expect(card.getByText('Day 2: place changed from “白色恋人公园（西区）” to “円山公園（中央区）”.', { exact: true })).toBeVisible()
+  await expect(card.getByRole('button', { name: 'Confirm and share suggestion', exact: true })).toBeEnabled()
+  expect(negotiation.count('POST', '/trips/trip-a/assistant/plan')).toBe(1)
+})
+
+test('a suggestion identical to the current plan cannot be shared', async ({ page, negotiation }) => {
+  const snapshot = negotiation.snapshots.get('trip-a')!
+  const base = examplePlan('Hokkaido winter')
+  snapshot.current_plan = base
+  negotiation.shared.get('trip-a')!.plan = base
+  negotiation.handlers.set('POST /trips/trip-a/assistant/plan', async (route) => {
+    const proposal = exampleProposal({ id: 'proposal-same', source: 'ai', plan: structuredClone(base), confirmed_assumptions: [] })
+    snapshot.proposals.push(proposal)
+    negotiation.touch('trip-a')
+    await route.fulfill({ status: 201, json: proposal })
+  })
+
+  const workspace = await openNegotiation(page)
+  const input = workspace.getByRole('textbox', { name: 'Describe the change you want', exact: true })
+  await input.fill('帮我把West Lake换成附近别的景点')
+  await workspace.getByRole('button', { name: 'Send to AI', exact: true }).click()
+
+  const card = workspace.getByRole('article', { name: 'Change preview', exact: true })
+  await expect(card.getByText('This suggestion matches the current plan; there is nothing to publish.', { exact: true })).toBeVisible()
+  await expect(card.getByRole('button', { name: 'Confirm and share suggestion', exact: true })).toBeDisabled()
+})
+
+test('applying a published suggestion from the chat opens one dialog and applies it once', async ({ page, negotiation }) => {
+  const snapshot = negotiation.snapshots.get('trip-a')!
+  const base = examplePlan('Hokkaido winter')
+  snapshot.current_plan = base
+  negotiation.shared.get('trip-a')!.plan = base
+  const before = negotiation.shared.get('trip-a')!.revision
+
+  const workspace = await openNegotiation(page)
+  await workspace.getByRole('button', { name: 'Edit manually', exact: true }).click()
+  const editor = workspace.getByRole('form', { name: 'Suggest plan changes', exact: true })
+  await editor.getByRole('textbox', { name: 'Plan title', exact: true }).fill('Manual replacement')
+  await editor.getByRole('button', { name: 'Save private suggestion', exact: true }).click()
+
+  const card = workspace.getByRole('article', { name: 'Change preview', exact: true })
+  await card.getByRole('button', { name: 'Confirm and share suggestion', exact: true }).click()
+  await expect(card.getByText(/^Public · Pending/)).toBeVisible()
+  await card.getByRole('button', { name: 'Apply suggestion', exact: true }).click()
+
+  await expect(page.locator('dialog[open]')).toHaveCount(1)
+  const dialog = page.getByRole('alertdialog', { name: 'Apply suggestion', exact: true })
+  await dialog.getByRole('button', { name: 'Confirm apply', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(card.getByText(/^Applied/)).toBeVisible()
+  expect(negotiation.shared.get('trip-a')!.revision).toBe(before + 1)
+  expect(negotiation.count('POST', '/trips/trip-a/plan-proposals/proposal-example/apply')).toBe(1)
+})
+
+test('the AI composer shows a travel animation until the request returns', async ({ page, negotiation }) => {
+  const snapshot = negotiation.snapshots.get('trip-a')!
+  const base = examplePlan('Hokkaido winter')
+  snapshot.current_plan = base
+  negotiation.shared.get('trip-a')!.plan = base
+  const pending = negotiation.hold('POST', '/trips/trip-a/assistant/plan')
+
+  const workspace = await openNegotiation(page)
+  const input = workspace.getByRole('textbox', { name: 'Describe the change you want', exact: true })
+  await input.fill('Move the market to midday on day two.')
+  await workspace.getByRole('button', { name: 'Send to AI', exact: true }).click()
+  await expect(workspace.getByText('Turning your ideas into the itinerary…', { exact: true })).toBeVisible()
+
+  await pending.respond(exampleProposal({ id: 'proposal-travel', source: 'ai', plan: examplePlan('A changed plan') }), 201)
+  await expect(workspace.getByText('Turning your ideas into the itinerary…', { exact: true })).toHaveCount(0)
+  await expect(workspace.getByRole('article', { name: 'Change preview', exact: true })).toBeVisible()
+})
+
+test('continuing a suggestion uses the change-specific travel animation', async ({ page, negotiation }) => {
+  const snapshot = negotiation.snapshots.get('trip-a')!
+  const base = examplePlan('Hokkaido winter')
+  snapshot.current_plan = base
+  negotiation.shared.get('trip-a')!.plan = base
+  snapshot.proposals = [exampleProposal({ id: 'proposal-existing', source: 'ai', plan: examplePlan('Current private draft') })]
+  const pending = negotiation.hold('POST', '/trips/trip-a/assistant/plan')
+
+  const workspace = await openNegotiation(page)
+  const card = workspace.getByRole('article', { name: 'Change preview', exact: true })
+  await card.getByRole('button', { name: 'Keep adjusting', exact: true }).click()
+  const input = workspace.getByRole('textbox', { name: 'Describe the change you want', exact: true })
+  await input.fill('Make the afternoon a little earlier.')
+  await workspace.getByRole('button', { name: 'Send to AI', exact: true }).click()
+  await expect(workspace.getByText('Putting this change together…', { exact: true })).toBeVisible()
+
+  await pending.respond(exampleProposal({ id: 'proposal-next', source: 'ai', plan: examplePlan('Next private draft') }), 201)
+  await expect(workspace.getByText('Putting this change together…', { exact: true })).toHaveCount(0)
 })

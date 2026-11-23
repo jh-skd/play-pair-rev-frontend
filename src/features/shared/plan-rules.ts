@@ -1,5 +1,4 @@
 import type { PlanDraft } from '../../domain'
-import { pendingTodos } from './plan-todos'
 
 // Mirrors backend plan.Draft.Problems() and sharedplan.validateExistingConstraints so a save
 // that would fail with a bare 422 is explained before it is sent. The server stays authoritative.
@@ -85,6 +84,7 @@ export function planProblems(plan: PlanDraft): string[] {
   if (!Number.isInteger(plan.participants) || plan.participants < 1 || plan.participants > 1000) add('人数需要在 1–1000 之间。')
   if (plan.destinations.length === 0 || plan.destinations.some(blank)) add('请至少填写一个目的地，且不能留空行。')
   if (plan.requirements.length === 0 || plan.requirements.some(blank)) add('请至少保留一条需要，且不能留空行。')
+  if (plan.unresolved.length > 0) add('计划里还有未解决事项。')
   const earliest = plan.constraints.earliest_date ? dayNumber(plan.constraints.earliest_date) : null
   const latest = plan.constraints.latest_date ? dayNumber(plan.constraints.latest_date) : null
   if (plan.constraints.earliest_date && (earliest === null || (datesOK && start < earliest))) add('开始日期早于约定的最早日期。')
@@ -152,13 +152,9 @@ export function planProblems(plan: PlanDraft): string[] {
   } else if (plan.lodging.length > 0) add('选择了不需要住宿，但仍有住宿记录。')
 
   const ids = new Set<string>()
-  if (plan.todos.length > 200) add('待办最多保留 200 项。')
-  for (const todo of plan.todos) {
-    if (blank(todo.id) || blank(todo.title) || [...todo.title].length > 200 || ids.has(todo.id)
-      || !['information', 'confirmation', 'conflict'].includes(todo.kind)
-      || !['general', 'dates', 'participants', 'destination', 'meeting_point', 'activities', 'budget', 'transport', 'meal', 'lodging', 'sources'].includes(todo.subject)
-      || !['pending', 'resolved', 'cancelled'].includes(todo.status)) add('待办信息无效，请刷新后再试。')
-    ids.add(todo.id)
+  for (const assumption of plan.assumptions) {
+    if (!assumption.id || blank(assumption.text) || ids.has(assumption.id)) add('假设需要唯一编号和内容。')
+    ids.add(assumption.id)
   }
   const sourceUrls = new Set<string>()
   for (const source of plan.sources) {
@@ -198,8 +194,8 @@ export function constraintRegressions(current: PlanDraft, next: PlanDraft): stri
 export function sharedSaveProblems(current: PlanDraft, next: PlanDraft, confirmed: string[]) {
   const problems = planProblems(next)
   if (problems.length === 0) problems.push(...constraintRegressions(current, next))
-  const ids = new Set(next.todos.filter((item) => item.kind === 'confirmation' && item.status !== 'cancelled').map((item) => item.id))
-  if (confirmed.length > 200 || confirmed.some((id) => !ids.has(id)) || new Set(confirmed).size !== confirmed.length) problems.push('待办确认记录无效，请刷新后再试。')
-  else if (pendingTodos(next.todos, new Set(confirmed)).some((item) => item.blocks_publish)) problems.push('还有发布前待办未处理。')
+  const ids = new Set(next.assumptions.map((item) => item.id))
+  if (confirmed.length > 100 || confirmed.some((id) => !ids.has(id)) || new Set(confirmed).size !== confirmed.length) problems.push('假设确认记录无效，请刷新后再试。')
+  else if (next.assumptions.some((item) => !confirmed.includes(item.id))) problems.push('还有假设没有确认。')
   return problems
 }

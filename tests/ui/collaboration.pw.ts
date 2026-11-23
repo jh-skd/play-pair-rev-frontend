@@ -1,5 +1,5 @@
 import { mkdir } from 'node:fs/promises'
-import { test, expect, makeV1, publishTrip, testUser, tripA, type MockApi } from './mock-api'
+import { test, expect, makeV1, openChat, openDiscussion, publishTrip, testUser, tripA, type MockApi } from './mock-api'
 import type { Trip } from '../../src/domain'
 
 const friendTrip: Trip = { id: 'trip-f', owner_id: 'user-friend', idea: 'F 朋友的成都行', revision: 4, created_at: '2026-10-10T08:00:00Z', updated_at: '2026-10-10T08:00:00Z' }
@@ -9,7 +9,7 @@ function seedFriendTrip(mockApi: MockApi, joined: boolean) {
   if (joined) mockApi.trips.set(friendTrip.id, friendTrip)
   else mockApi.joinable.set(friendTrip.id, friendTrip)
   mockApi.shared.set(friendTrip.id, {
-    trip_id: friendTrip.id, revision: friendTrip.revision, plan: makeV1('成都'), confirmed_todos: ['arrival'],
+    trip_id: friendTrip.id, revision: friendTrip.revision, plan: makeV1('成都'), confirmed_assumptions: ['arrival'],
     editor_id: friendTrip.owner_id, updated_at: '2026-10-20T08:00:00Z',
   })
   mockApi.invitations.set(inviteToken, { id: 'inv-f', tripId: friendTrip.id })
@@ -17,6 +17,7 @@ function seedFriendTrip(mockApi: MockApi, joined: boolean) {
 
 test('unpublished trips explain invitation prerequisites without creating an invite or reading the shared plan', async ({ page, mockApi }) => {
   await page.goto('/trips/' + tripA.id)
+  await openChat(page)
   await expect(page.getByRole('textbox', { name: '继续讨论群聊' })).toBeEnabled()
   await page.getByRole('button', { name: '邀请朋友' }).click()
   const dialog = page.getByRole('dialog', { name: '邀请朋友加入' })
@@ -31,6 +32,7 @@ test('unpublished trips explain invitation prerequisites without creating an inv
 test('owner creates a one-time-visible invite link and revokes it', async ({ page, mockApi }) => {
   publishTrip(mockApi, tripA)
   await page.goto('/trips/' + tripA.id)
+  await openDiscussion(page)
   await expect(page.getByText('初步方案已发布', { exact: false }).first()).toBeVisible()
   await page.getByRole('button', { name: '邀请朋友' }).click()
   const dialog = page.getByRole('dialog', { name: '邀请朋友加入' })
@@ -169,9 +171,9 @@ test('a member edits the current plan with local checks before saving', async ({
   await expect(page.getByRole('status').filter({ hasText: '已保存为修订 5。' })).toBeVisible()
   await expect(page.getByRole('heading', { level: 2, name: '成都慢游' })).toBeVisible()
   await expect(page.getByText('你更新于', { exact: false })).toBeVisible()
-  const body = mockApi.calls.find((call) => call.method === 'PUT')!.body as { revision: number; plan: ReturnType<typeof makeV1>; confirmed_todos: string[] }
+  const body = mockApi.calls.find((call) => call.method === 'PUT' && call.path.endsWith('/shared-plan'))!.body as { revision: number; plan: ReturnType<typeof makeV1>; confirmed_assumptions: string[] }
   expect(body.revision).toBe(4)
-  expect(body.confirmed_todos).toEqual(['arrival'])
+  expect(body.confirmed_assumptions).toEqual(['arrival'])
   expect(body.plan.requirements).toEqual(['希望安排节奏轻松一些', '晚上想看演出'])
   expect(body.plan.budget).toEqual({ currency: 'CNY', total_minor: 130000, items: [{ label: '交通与住宿', amount_minor: 90000 }, { label: '餐饮与活动', amount_minor: 40000 }] })
   expect(body.plan.activities[0].start).toBe('2026-10-24T02:00:00Z')
@@ -201,7 +203,7 @@ test('a stale save keeps the edits and lets the user continue on the newest revi
   await editor.getByRole('button', { name: '保存修改' }).click()
 
   await expect(page.getByRole('status').filter({ hasText: '已保存为修订 6。' })).toBeVisible()
-  const puts = mockApi.calls.filter((call) => call.method === 'PUT').map((call) => call.body as { revision: number; plan: { title: string; requirements: string[] } })
+  const puts = mockApi.calls.filter((call) => call.method === 'PUT' && call.path.endsWith('/shared-plan')).map((call) => call.body as { revision: number; plan: { title: string; requirements: string[] } })
   expect(puts.map((item) => item.revision)).toEqual([4, 5])
   expect(puts[1].plan.title).toBe('我的标题')
   expect(puts[1].plan.requirements).toEqual(['希望安排节奏轻松一些', '带上小朋友'])
@@ -211,7 +213,6 @@ test('the owner edits the same shared plan after publishing, in English', async 
   await page.addInitScript(() => localStorage.setItem('playpair.locale.v1', 'en'))
   publishTrip(mockApi, tripA)
   await page.goto('/trips/' + tripA.id)
-  await page.getByRole('button', { name: 'View published plan' }).click()
   await expect(page.getByText('Current plan · Revision 1')).toBeVisible()
   await page.getByRole('button', { name: 'Edit plan' }).click()
   const editor = page.getByRole('form', { name: 'Edit current plan' })
@@ -219,6 +220,6 @@ test('the owner edits the same shared plan after publishing, in English', async 
   await expect(editor.getByText('Will save as revision 2')).toBeVisible()
   await editor.getByRole('button', { name: 'Save changes' }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Saved as revision 2.' })).toBeVisible()
-  const body = mockApi.calls.find((call) => call.method === 'PUT')!.body as { plan: { lodging_needed: boolean; lodging: unknown[] } }
+  const body = mockApi.calls.find((call) => call.method === 'PUT' && call.path.endsWith('/shared-plan'))!.body as { plan: { lodging_needed: boolean; lodging: unknown[] } }
   expect(body.plan).toMatchObject({ lodging_needed: false, lodging: [] })
 })

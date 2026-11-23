@@ -71,4 +71,26 @@
 .negotiation-comparison dt { font-size:12px; font-weight:650; overflow-wrap:anywhere; }
 .negotiation-comparison dd { margin:5px 0 0; font-size:13px; line-height:1.6; overflow-wrap:anywhere; white-space:pre-wrap; }
 @media (hover:hover) and (pointer:fine) { .negotiation-preference:hover:not(:disabled) { border-color:#8ca67c; background:#e9f2e2; } }
-@media (max-width:700px) { .negotiation-heading { flex-direction:column; }.negotiation-grid { grid-template-columns:1fr; }.negotiation-card { padding:12px; }.negotiation-form input:not([type=checkbox]):not([type=radio]), .negotiation-form textarea, .negotiation-form select { font-size:16px; }.negotiation-tabs > button { flex:1; padding:0 8px; }.negotiation-workspace .button-primary, .negotiation-workspace .button-secondary { white-space:normal; text-align:center; height:auto; padding-top:9px; padding-bottom:9px; } }
+.negotiation-chat { display:flex; flex-direction:column; gap:12px; margin:12px 0 0; padding:0; list-style:none; }
+.negotiation-chat-item { box-sizing:border-box; width:min(680px,100%); padding:12px 14px; border:1px solid var(--line); border-radius:12px; background:#f7f9f4; font-size:14px; line-height:1.7; overflow-wrap:anywhere; white-space:pre-wrap; }
+.negotiation-chat-item.is-user { align-self:flex-end; border-color:#cddbc8; border-bottom-right-radius:4px; background:#edf4e8; }
+.negotiation-chat-item.is-assistant { align-self:flex-start; border-bottom-left-radius:4px; }
+.negotiation-chat-item.is-error { border-color:#e2c4bb; background:#fdf3f0; }
+.negotiation-chat-item.is-question { border-color:#e5d6b6; background:#fff9ec; }
+.negotiation-chat-item p { margin:0; }
+.negotiation-chat-meta { margin-bottom:5px; color:#536f49; font-size:12px; }
+.negotiation-suggestion { box-sizing:border-box; padding:14px; border:1px solid #cfe0c7; border-radius:10px; background:#fff; white-space:normal; }
+.negotiation-suggestion-head { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:6px 12px; }
+.negotiation-suggestion-status { color:var(--muted); font-size:12px; }
+.negotiation-change-list { margin:10px 0; padding-left:20px; font-size:13.5px; line-height:1.7; }
+.negotiation-change-list li + li { margin-top:5px; }
+.negotiation-suggestion-detail { margin-top:8px; }
+.negotiation-suggestion-detail summary { display:flex; align-items:center; min-height:40px; color:#31583b; font-size:13px; font-weight:650; cursor:pointer; }
+.negotiation-suggestion-detail summary::before { content:'+'; margin-right:8px; }
+.negotiation-suggestion-detail[open] > summary::before { content:'−'; }
+.negotiation-composer { display:flex; flex-direction:column; gap:8px; margin-top:18px; padding-top:14px; border-top:1px solid var(--line); }
+.composer-label { color:#4f604a; font-size:12px; font-weight:600; }
+.negotiation-composer textarea { box-sizing:border-box; width:100%; min-height:64px; max-height:220px; padding:11px 12px; border:1px solid #bdcbb6; border-radius:10px; color:var(--ink); background:#fff; font:inherit; font-size:14px; line-height:1.6; resize:vertical; }
+.negotiation-composer textarea:focus { border-color:var(--green); outline:2px solid #cddfc6; outline-offset:1px; }
+.negotiation-manual-head { display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px; margin-bottom:8px; }
+@media (max-width:700px) { .negotiation-heading { flex-direction:column; }.negotiation-grid { grid-template-columns:1fr; }.negotiation-card { padding:12px; }.negotiation-form input:not([type=checkbox]):not([type=radio]), .negotiation-form textarea, .negotiation-form select { font-size:16px; }.negotiation-tabs > button { flex:1; padding:0 8px; }.negotiation-workspace .button-primary, .negotiation-workspace .button-secondary { white-space:normal; text-align:center; height:auto; padding-top:9px; padding-bottom:9px; }.negotiation-chat-item, .negotiation-suggestion { width:100%; padding:11px; }.negotiation-composer textarea { font-size:16px; } }

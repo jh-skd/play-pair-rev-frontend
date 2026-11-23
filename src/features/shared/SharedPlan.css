@@ -1,6 +1,7 @@
 /* M2 invitations and shared current plan. */
 .invite-open { flex:none; }
-.shared-head-actions { display:flex; flex:none; gap:8px; }
+.shared-head-actions { display:flex; flex:none; flex-wrap:wrap; justify-content:flex-end; gap:8px; }
+.shared-plan-head { align-items:flex-start; }
 .shared-banner { display:flex; align-items:center; gap:8px; margin:16px 0 4px; padding:10px 12px; border:1px solid #d7e7d7; border-radius:9px; color:#47684d; background:#f2f8f1; font-size:13px; }
 .shared-member-note { margin:0 0 4px; color:var(--muted); font-size:12px; }
 .member-trip-view .trip-title-block { align-items:flex-end; }

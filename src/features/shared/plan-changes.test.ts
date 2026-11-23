@@ -5,7 +5,7 @@ import { changedActivityIndices, changePathLabel, formatChangeValue, planChanges
 function plan(): PlanDraft {
   return {
     title: '杭州两日出行', timezone: 'Asia/Shanghai', start_date: '2026-10-24', end_date: '2026-10-25', participants: 2,
-    destinations: ['杭州'], requirements: ['节奏轻松'],
+    destinations: ['杭州'], requirements: ['节奏轻松'], unresolved: [],
     constraints: { earliest_date: '2026-10-24', latest_date: '2026-10-25', max_budget_minor: 150000, required_destinations: ['杭州'] },
     activities: [
       { start: '2026-10-24T01:00:00Z', end: '2026-10-24T03:30:00Z', location: '湖边', description: '散步', transport: '步行' },
@@ -13,7 +13,7 @@ function plan(): PlanDraft {
     ],
     budget: { currency: 'CNY', total_minor: 120099, items: [{ label: '交通', amount_minor: 80000 }, { label: '餐饮', amount_minor: 40099 }] },
     lodging_needed: true, lodging: [{ place: '酒店', check_in: '2026-10-24', check_out: '2026-10-25' }],
-    todos: [{ id: 'arrival', kind: 'confirmation', subject: 'general', title: '九点到达', description: '', status: 'pending', blocks_publish: true }], facts: [], sources: [],
+    assumptions: [{ id: 'arrival', text: '九点到达' }], facts: [], sources: [],
   }
 }
 
@@ -53,11 +53,9 @@ describe('plan change preview', () => {
     expect(changedActivityIndices(before, after)).toEqual([1])
   })
 
-  it('formats structured task enums without exposing protocol values', () => {
+  it('formats assumption text without exposing protocol values', () => {
     const current = plan()
-    expect(formatChangeValue('information', '/todos/0/kind', current)).toBe('补充信息')
-    expect(formatChangeValue('pending', '/todos/0/status', current)).toBe('待处理')
-    expect(formatChangeValue('meeting_point', '/todos/0/subject', current)).toBe('集合地点')
+    expect(formatChangeValue('九点到达', '/assumptions/0/text', current)).toBe('九点到达')
     expect(formatChangeValue('pending', '/title', current)).toBe('pending')
   })
 

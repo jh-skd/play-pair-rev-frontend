@@ -1,4 +1,4 @@
-import { test, expect, makePlanning, openTrip, tripA, tripB } from './mock-api'
+import { test, expect, makePlanning, openChat, openTrip, tripA, tripB } from './mock-api'
 
 test('a delayed AI reply clears the composer immediately and shows one pending message', async ({ page, mockApi }) => {
   const request = mockApi.hold('POST', '/trips/trip-a/messages')
@@ -82,6 +82,7 @@ test('a delayed failed message cannot reappear as pending or recovered text in a
   await page.getByRole('textbox', { name: '继续讨论群聊' }).press('Enter')
   await request.requested
   await page.getByRole('navigation', { name: '我的群聊' }).getByRole('link').filter({ hasText: tripB.idea }).click()
+  await openChat(page)
   const composer = page.getByRole('textbox', { name: '继续讨论群聊' })
   await composer.fill('B 的独立草稿')
   await request.respond({ error: 'internal_server_error' }, 500)

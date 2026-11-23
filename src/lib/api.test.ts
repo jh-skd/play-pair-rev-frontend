@@ -17,7 +17,7 @@ describe('M1 API client', () => {
       messages: [],
       draft: null,
       can_publish: false,
-      confirmed_todos: [],
+      confirmed_assumptions: [],
       problems: [],
       published: null,
     }), { status: 200 }))
@@ -120,10 +120,10 @@ describe('M2 collaboration contract', () => {
     expect(revoke.calls[0][1]?.method).toBe('DELETE')
 
     const save = createTransport(new Response(JSON.stringify({ error: 'conflict' }), { status: 409 }))
-    const body = { revision: 3, plan: {} as never, confirmed_todos: ['a'] }
+    const body = { revision: 3, plan: {} as never, confirmed_assumptions: ['a'] }
     await expect(new ApiClient(save.fetcher, '/api').saveSharedPlan('member', 'trip-1', body)).rejects.toMatchObject({ status: 409, code: 'conflict' })
     expect(save.calls[0][0]).toBe('/api/trips/trip-1/shared-plan')
     expect(save.calls[0][1]?.method).toBe('PUT')
-    expect(Object.keys(JSON.parse(String(save.calls[0][1]?.body)))).toEqual(['revision', 'plan', 'confirmed_todos'])
+    expect(Object.keys(JSON.parse(String(save.calls[0][1]?.body)))).toEqual(['revision', 'plan', 'confirmed_assumptions'])
   })
 })

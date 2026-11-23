@@ -1,13 +1,20 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { CheckCircle2, History, MessageCircle, RefreshCw, Sparkles, TriangleAlert } from 'lucide-react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { CheckCircle2, History, MessageCircle, PenLine, RefreshCw, Send, Sparkles, TriangleAlert } from 'lucide-react'
 import type { components } from '../../api/openapi'
 import type { PlanDraft, SharedPlan } from '../../domain'
 import { translate as t } from '../../i18n'
 import { api, ApiError } from '../../lib/api'
+import { SkeletonRows } from '../../components/Skeleton'
+import { TravelThinking } from '../../components/TravelThinking'
 import { formatDate } from '../../lib/format'
 import { useProofAction } from '../../lib/use-proof-action'
 import { PlanDetail } from '../trip/PlanDetail'
 import { SharedPlanEditor } from '../shared/SharedPlanEditor'
+import { summarizePlanChanges } from './plan-changes'
+import {
+  adjustInstruction, continuationInstruction, instructionTarget, isDecisionFollowUp, matchActivities,
+  mentionsTarget, replacementInstruction, type PendingIntent,
+} from './plan-intent'
 import { PlanChangeList, PlanChangePreview } from '../shared/PlanChangePreview'
 import { MessageRecovery } from '../chat/MessageRecovery'
 import { useMessageComposer } from '../chat/use-message-composer'
@@ -18,8 +25,21 @@ type Snapshot = Schema['NegotiationSnapshot']
 type Message = Schema['DiscussionMessage']
 type Candidate = Schema['PlaceCandidate']
 type PositionSummary = Schema['TargetPositionSummary']
-type Tab = 'discussion' | 'decisions' | 'history'
+type Proposal = Schema['PlanProposal']
+type Tab = 'assistant' | 'discussion' | 'decisions' | 'history'
 type Run = <T>(name: string, action: () => Promise<T>, done?: (value: T) => void, backgroundRefresh?: boolean) => Promise<boolean>
+type ApplyTarget = { id: string; source: 'assistant' | 'decisions' }
+type ChatItem = {
+  id: number
+  role: 'user' | 'assistant'
+  text?: string
+  proposal?: Proposal
+  tone?: 'question' | 'error'
+  /** The member's own wording, shown when a failed request is retried. */
+  retry?: string
+  /** The fully resolved instruction, so a retry keeps the matched activity. */
+  instruction?: string
+}
 
 type Props = {
   token: string
@@ -30,6 +50,9 @@ type Props = {
   onSharedPlanChanged: (shared: SharedPlan) => void
   onUnauthorized: () => void
   onToast: (message: string) => void
+  initialTab?: Tab
+  initialInstruction?: string
+  initialInstructionVersion?: number
 }
 
 const aiTasks: Array<[Schema['DiscussionAITask'], string]> = [
@@ -40,14 +63,91 @@ function failure(error: unknown) {
   return error instanceof Error ? error.message : t('操作未完成，请稍后再试。')
 }
 
+/** Distinguishes a model that changed nothing from a stale revision or a borrowed draft. */
+function mutationFailure(name: string, error: unknown) {
+  if (error instanceof ApiError) {
+    if (error.code === 'conflict') {
+      if (name === 'plan-ai') return t('AI 这次没有产生实际改动，预览仍会与当前计划相同。你的输入已保留，可以重试或改成手动修改。')
+      if (name === 'confirm-proposal') return t('这份建议已无法按现状发布：它可能与当前计划相同，或状态已被其他成员改变。请刷新后检查。')
+      if (name === 'apply-proposal') return t('正式行程或成员需求已变化，这份建议没有应用。建议已保留，请刷新核对后重试。')
+    }
+    if (name === 'apply-proposal' && error.code === 'invalid_input') return t('这份建议未通过服务端校验，无法应用。建议已保留，请调整后重试。')
+    if (name === 'confirm-proposal' && error.status === 403) return t('只有建议作者可以发布这份建议。')
+    if (name === 'apply-proposal' && error.status === 403) return t('只有建议作者可以应用这份建议。')
+  }
+  return failure(error)
+}
+
 function chronological(previous: Message[], incoming: Message[]) {
   const unique = new Map(previous.map((message) => [message.id, message]))
   for (const message of incoming) unique.set(message.id, message)
   return [...unique.values()].sort((left, right) => left.sequence - right.sequence)
 }
 
-function PlanPreview({ plan, confirmed }: { plan: PlanDraft; confirmed: string[] }) {
-  return <PlanDetail draft={plan} preview problems={[]} confirmed={new Set(confirmed)} readOnly busy={false} canPublish={false} onConfirm={() => undefined} onPublish={() => undefined} />
+function PlanPreview({ plan, confirmed, token, tripId }: { plan: PlanDraft; confirmed: string[]; token: string; tripId: string }) {
+  return <PlanDetail draft={plan} preview problems={[]} confirmed={new Set(confirmed)} readOnly busy={false} canPublish={false} onConfirm={() => undefined} onPublish={() => undefined} token={token} tripId={tripId} />
+}
+
+function SuggestionCard({
+  proposal, base, currentRevision, userId, token, tripId, disabled, busy, applying, error,
+  onContinue, onConfirm, onApply, onApplyOpen, onApplyCancel, onWithdraw,
+}: {
+  proposal: Proposal
+  base: PlanDraft
+  currentRevision: number
+  userId: string
+  token: string
+  tripId: string
+  disabled: boolean
+  busy: string
+  applying: boolean
+  error: string
+  onContinue: () => void
+  onConfirm: () => void
+  onApply: () => void
+  onApplyOpen: () => void
+  onApplyCancel: () => void
+  onWithdraw: () => void
+}) {
+  const summary = useMemo(() => summarizePlanChanges(base, proposal.plan), [base, proposal.plan])
+  const own = proposal.author_id === userId
+  const privateDraft = proposal.status === 'awaiting_confirmation'
+  const status = proposal.status === 'awaiting_confirmation' ? t('私有 · 等待你确认')
+    : proposal.status === 'pending' ? t('已公开 · 待处理')
+      : proposal.status === 'applied' ? t('已应用') : t('已撤回')
+  return <article className="negotiation-suggestion" aria-label={t('改动预览')}>
+    <header className="negotiation-suggestion-head">
+      <strong>{t('改动预览')}</strong>
+      <span className="negotiation-suggestion-status">{status}{proposal.source === 'ai' ? ` · ${t('AI 建议')}` : ''}</span>
+    </header>
+    {summary.hasChanges
+      ? <ul className="negotiation-change-list">{summary.changes.map((change) => <li key={change}>{change}</li>)}</ul>
+      : <p className="negotiation-muted">{t('这份建议与当前计划相同，没有可发布的改动。')}</p>}
+    {summary.related && <p className="negotiation-muted">{t('同一天的关联安排已一并顺延，保持顺序和交通衔接。')}</p>}
+    <details className="negotiation-suggestion-detail"><summary>{t('检查完整建议')}</summary>
+      {proposal.problems.length > 0 && <div><p className="negotiation-muted">{t('以下是上次校验记录，应用时会按当前需求重新检查。')}</p><ul className="negotiation-problems">{proposal.problems.map((problem) => <li key={problem}>{problem}</li>)}</ul></div>}
+      <PlanPreview plan={proposal.plan} confirmed={proposal.confirmed_assumptions} token={token} tripId={tripId} />
+    </details>
+    <div className="negotiation-actions">
+      {privateDraft && own && <>
+        <button type="button" className="button-secondary" disabled={disabled} onClick={onContinue}>{t('继续调整')}</button>
+        <button type="button" className="button-primary" disabled={disabled || !summary.hasChanges} onClick={onConfirm}>{t('确认发布建议')}</button>
+        <button type="button" className="quiet-link" disabled={disabled} onClick={onWithdraw}>{t('撤回建议')}</button>
+      </>}
+      {proposal.status === 'pending' && own && <>
+        <button type="button" className="button-primary" disabled={disabled} onClick={onApplyOpen}>{t('应用建议')}</button>
+        <button type="button" className="button-secondary" disabled={disabled} onClick={onWithdraw}>{t('撤回建议')}</button>
+      </>}
+    </div>
+    {applying && <Confirmation label={t('应用建议')} disabled={disabled} error={error} onCancel={onApplyCancel}>
+      <h4>{t('将此建议应用到当前计划？')}</h4>
+      <p>{t('当前修订')} {currentRevision} · {t('服务会重新核对当前约束，成功后生成新版本。')}</p>
+      <div className="negotiation-actions">
+        <button type="button" className="button-secondary" disabled={disabled} onClick={onApplyCancel}>{t('取消')}</button>
+        <button type="button" className="button-primary" disabled={disabled} onClick={onApply}>{busy === 'apply-proposal' ? t('应用中…') : t('确认应用')}</button>
+      </div>
+    </Confirmation>}
+  </article>
 }
 
 function Confirmation({ label, disabled, onCancel, error, children }: { label: string; disabled: boolean; onCancel: () => void; error?: string; children: ReactNode }) {
@@ -73,8 +173,8 @@ export function NegotiationWorkspace(props: Props) {
   return <NegotiationSession key={`${props.token}:${props.tripId}:${props.userId}`} {...props} />
 }
 
-function NegotiationSession({ token, tripId, userId, ownerId, sharedRevision, onSharedPlanChanged, onUnauthorized, onToast }: Props) {
-  const [tab, setTab] = useState<Tab>('discussion')
+function NegotiationSession({ token, tripId, userId, ownerId, sharedRevision, onSharedPlanChanged, onUnauthorized, onToast, initialTab, initialInstruction, initialInstructionVersion }: Props) {
+  const [tab, setTab] = useState<Tab>(initialTab ?? 'assistant')
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
   const [pollError, setPollError] = useState('')
@@ -85,13 +185,20 @@ function NegotiationSession({ token, tripId, userId, ownerId, sharedRevision, on
   const { message, setMessage, context: reference, setContext: setReference, pending, recoveries, unexpectedFailure, submit, recover } = useMessageComposer()
   const [aiTask, setAITask] = useState<Schema['DiscussionAITask']>('summary')
   const [aiPrompt, setAIPrompt] = useState('')
-  const [planInstruction, setPlanInstruction] = useState('')
   const [hasOlder, setHasOlder] = useState(false)
+  const [assistantInput, setAssistantInput] = useState('')
+  const [chat, setChat] = useState<ChatItem[]>([])
+  const [draftOverride, setDraftOverride] = useState<Proposal | null>(null)
+  const [baseProposal, setBaseProposal] = useState<Proposal | null>(null)
+  const [pendingIntent, setPendingIntent] = useState<PendingIntent | null>(null)
+  const chatSequence = useRef(1)
+  const assistantField = useRef<HTMLTextAreaElement>(null)
   const [manualBase, setManualBase] = useState<SharedPlan | null>(null)
-  const [applying, setApplying] = useState<string | null>(null)
+  const [applying, setApplying] = useState<ApplyTarget | null>(null)
   const live = useRef(true)
   const actionLock = useRef(false)
   const actionController = useRef<AbortController | null>(null)
+  const lastFailure = useRef<unknown>(null)
   const snapshotRef = useRef<Snapshot | null>(null)
   const revisionRef = useRef(sharedRevision)
   const refresh = useRef<(force?: boolean) => Promise<void>>(async () => undefined)
@@ -100,6 +207,19 @@ function NegotiationSession({ token, tripId, userId, ownerId, sharedRevision, on
   const tabsId = useId()
 
   useLayoutEffect(() => { callbacks.current = { onSharedPlanChanged, onUnauthorized, onToast } }, [onSharedPlanChanged, onUnauthorized, onToast])
+  useEffect(() => {
+    if (!initialInstruction) return
+    // The composer mounts after the first snapshot, so defer the parent-driven
+    // prefill and keep trying to focus until it exists.
+    let frame = 0
+    const apply = (attempt: number) => {
+      setAssistantInput(initialInstruction)
+      if (assistantField.current) { assistantField.current.focus(); return }
+      if (attempt < 30) frame = requestAnimationFrame(() => apply(attempt + 1))
+    }
+    frame = requestAnimationFrame(() => apply(0))
+    return () => cancelAnimationFrame(frame)
+  }, [initialInstruction, initialInstructionVersion])
   useLayoutEffect(() => { revisionRef.current = Math.max(revisionRef.current, sharedRevision) }, [sharedRevision])
 
   useEffect(() => {
@@ -189,9 +309,30 @@ function NegotiationSession({ token, tripId, userId, ownerId, sharedRevision, on
     callbacks.current.onSharedPlanChanged(shared)
   }
 
+  // A private draft survives reloads and keeps receiving follow-up requests.
+  // The override lets a just-created or just-published proposal render before the
+  // next snapshot arrives; otherwise the newest own draft wins.
+  const draftProposal = useMemo(() => {
+    if (draftOverride) {
+      if (draftOverride.status === 'withdrawn') return null
+      const live = snapshot?.proposals.find((proposal) => proposal.id === draftOverride.id)
+      return live ? (live.status === 'withdrawn' ? null : live) : draftOverride
+    }
+    if (!snapshot) return null
+    const own = snapshot.proposals
+      .filter((proposal) => proposal.author_id === userId && proposal.status === 'awaiting_confirmation')
+      .sort((left, right) => right.updated_at.localeCompare(left.updated_at))
+    return own[0] ?? null
+  }, [draftOverride, snapshot, userId])
+
+  const addChat = (item: Omit<ChatItem, 'id'>) => {
+    setChat((current) => [...current, { ...item, id: chatSequence.current++ }])
+  }
+
   const run: Run = async (name, action, done, backgroundRefresh = false) => {
     if (actionLock.current || denied) return false
     actionLock.current = true
+    lastFailure.current = null
     setBusy(name)
     setActionError('')
     try {
@@ -203,11 +344,10 @@ function NegotiationSession({ token, tripId, userId, ownerId, sharedRevision, on
       return true
     } catch (error) {
       if (!live.current) return false
+      lastFailure.current = error
       if (error instanceof ApiError && error.status === 401) callbacks.current.onUnauthorized()
       else {
-        setActionError(error instanceof ApiError && error.status === 409
-          ? t('版本或约束已变化。你的输入已保留，请刷新核对后再决定是否重试。')
-          : failure(error))
+        setActionError(mutationFailure(name, error))
         // Failed AI calls may already have persisted their prompt and call status.
         // Refresh the snapshot; do not replay an operation with uncertain outcome.
         if (backgroundRefresh) void refresh.current(true)
@@ -243,12 +383,177 @@ function NegotiationSession({ token, tripId, userId, ownerId, sharedRevision, on
     await run('ai', () => proof.run('ai_discussion', (pow) => api.invokeDiscussionAI(token, tripId, { task: aiTask, prompt, ...(pow ? { pow } : {}) }, controller.signal), token))
   }
 
-  async function askPlanAI() {
-    const instruction = planInstruction.trim()
-    if (!instruction) return
+  function vagueInstruction(value: string) {
+    return /^(改|调整|优化|修改|弄|变)(一下|下|一改|改)?[。.!！]?$/.test(value.trim())
+  }
+
+  function resolvedActivity(value: string) {
+    if (!snapshot) return undefined
+    const hits = matchActivities(snapshot.current_plan, value)
+    return hits.length === 1 ? snapshot.current_plan.activities[hits[0]] : undefined
+  }
+
+  async function sendToAI(instruction: string, submitted: string) {
+    const baseId = baseProposal?.id ?? (draftProposal?.status === 'awaiting_confirmation' ? draftProposal.id : undefined)
     const controller = new AbortController()
     actionController.current = controller
-    await run('plan-ai', () => proof.run('ai_discussion', (pow) => api.assistPlan(token, tripId, { instruction, ...(pow ? { pow } : {}) }, controller.signal), token), () => callbacks.current.onToast(t('计划建议已保存为私有草稿，请先检查，再明确确认公开。')))
+    const completed = await run('plan-ai', () => proof.run('ai_discussion', async (pow) => {
+      const created = await api.assistPlan(token, tripId, {
+        instruction,
+        ...(baseId ? { base_proposal_id: baseId } : {}),
+        ...(pow ? { pow } : {}),
+      }, controller.signal)
+      // The new draft replaces the previous private one; withdrawal is best effort.
+      if (baseId) await api.withdrawPlanProposal(token, tripId, baseId).catch(() => undefined)
+      return created
+    }, token), (created) => {
+      setDraftOverride(created)
+      setBaseProposal(null)
+      setAssistantInput('')
+      addChat({ role: 'assistant', proposal: created })
+    })
+    if (!completed) {
+      const stillSame = lastFailure.current instanceof ApiError && lastFailure.current.code === 'conflict'
+      addChat({
+        role: 'assistant', tone: 'error', retry: submitted, instruction,
+        text: stillSame
+          ? t('这次没有产生实际改动，预览仍会与当前计划相同。你的输入已保留，可以重试或改成手动修改。')
+          : t('AI 没有完成这次修改。你的输入已保留，可以重试或改成手动修改。'),
+      })
+    }
+  }
+
+  async function askAssistant(value: string) {
+    const submitted = value.trim()
+    if (!submitted || actionLock.current || denied || !snapshot) return
+
+    // A clarification continues the pending request. A fresh named edit starts
+    // a new request instead.
+    if (pendingIntent && !mentionsTarget(submitted)) {
+      const activity = resolvedActivity(submitted)
+      const decide = isDecisionFollowUp(submitted)
+      setPendingIntent(null)
+      addChat({ role: 'user', text: submitted })
+      await sendToAI(continuationInstruction(snapshot.current_plan, pendingIntent, submitted, activity, decide), submitted)
+      return
+    }
+    setPendingIntent(null)
+
+    if (vagueInstruction(submitted)) {
+      addChat({
+        role: 'assistant', tone: 'question', retry: submitted,
+        text: t('你想调整哪一天或哪个安排？例如：第二天别起那么早，市场挪到中午。'),
+      })
+      return
+    }
+
+    const target = instructionTarget(submitted)
+    if (target) {
+      const hits = matchActivities(snapshot.current_plan, target.text)
+      if (hits.length === 1) {
+        const activity = snapshot.current_plan.activities[hits[0]]
+        addChat({ role: 'user', text: submitted })
+        await sendToAI(
+          target.kind === 'replace'
+            ? replacementInstruction(snapshot.current_plan, submitted, activity, false)
+            : adjustInstruction(snapshot.current_plan, submitted, activity),
+          submitted,
+        )
+        return
+      }
+      if (hits.length > 1) {
+        const options = hits.map((index) => snapshot.current_plan.activities[index].location)
+        setPendingIntent({ kind: target.kind, original: submitted, target: target.text, options })
+        addChat({ role: 'assistant', tone: 'question', retry: submitted, text: `${t('你指的是哪一处安排？')} ${options.slice(0, 3).join(' / ')}` })
+        return
+      }
+    }
+
+    addChat({ role: 'user', text: submitted })
+    await sendToAI(submitted, submitted)
+  }
+
+  async function retryChat(item: ChatItem) {
+    if (!item.instruction) {
+      await askAssistant(item.retry ?? '')
+      return
+    }
+    addChat({ role: 'user', text: item.retry ?? t('重试') })
+    await sendToAI(item.instruction, item.retry ?? '')
+  }
+
+  async function decideForMe(value = assistantInput) {
+    const supplied = value.trim()
+    if (!snapshot) return
+    if (pendingIntent) {
+      const supplement = supplied === pendingIntent.original ? '' : supplied
+      const activity = resolvedActivity(supplement)
+      setPendingIntent(null)
+      setAssistantInput('')
+      addChat({ role: 'user', text: supplement || t('你帮我决定') })
+      await sendToAI(continuationInstruction(snapshot.current_plan, pendingIntent, supplement, activity, true), supplement || pendingIntent.original)
+      return
+    }
+    const instruction = supplied
+      ? `${supplied}\n${t('剩下的细节你帮我决定，直接给出建议。')}`
+      : t('请基于当前计划帮我决定怎么调整，直接给出完整建议。')
+    setAssistantInput('')
+    addChat({ role: 'user', text: supplied || t('你帮我决定') })
+    await sendToAI(instruction, supplied)
+  }
+
+  async function openManual() {
+    if (actionLock.current || denied) return
+    setActionError('')
+    if (draftProposal) {
+      setManualBase({
+        trip_id: tripId, revision: currentRevision, plan: draftProposal.plan,
+        confirmed_assumptions: draftProposal.confirmed_assumptions,
+        editor_id: userId, updated_at: draftProposal.updated_at,
+      })
+      setTab('assistant')
+      return
+    }
+    await run('manual-open', () => api.getSharedPlan(token, tripId), (shared) => {
+      setManualBase(shared)
+      setTab('assistant')
+    })
+  }
+
+  async function saveManual(_revision: number, plan: PlanDraft, confirmed: string[]) {
+    const previous = draftProposal
+    const ok = await run('create-proposal', async () => {
+      const proposal = await api.createPlanProposal(token, tripId, { plan, confirmed_assumptions: confirmed })
+      if (previous?.status === 'awaiting_confirmation') {
+        await api.withdrawPlanProposal(token, tripId, previous.id).catch(() => undefined)
+      }
+      return proposal
+    }, (proposal) => {
+      setManualBase(null)
+      setDraftOverride(proposal)
+      addChat({ role: 'assistant', proposal })
+      callbacks.current.onToast(t('手动修改已生成私有建议，请确认后再公开。'))
+    })
+    return { ok }
+  }
+
+  async function confirmDraft(proposal: Proposal) {
+    if (snapshot && !summarizePlanChanges(snapshot.current_plan, proposal.plan).hasChanges) {
+      setActionError(t('这份建议与当前计划相同，先调整出实际改动后才能发布。'))
+      return
+    }
+    await run('confirm-proposal', () => api.confirmPlanProposal(token, tripId, proposal.id), (updated) => {
+      setDraftOverride(updated)
+      callbacks.current.onToast(t('建议已发布给其他成员；应用到正式行程仍需单独确认。'))
+    })
+  }
+
+  async function withdrawDraft(proposal: Proposal) {
+    await run('withdraw-proposal', () => api.withdrawPlanProposal(token, tripId, proposal.id), () => {
+      setDraftOverride({ ...proposal, status: 'withdrawn' })
+      setBaseProposal(null)
+      addChat({ role: 'assistant', text: t('私有建议已撤回。') })
+    })
   }
 
   const memberName = (id: string) => id === userId ? t('你') : id === ownerId ? `${t('发起人')} · ${id}` : id
@@ -256,7 +561,7 @@ function NegotiationSession({ token, tripId, userId, ownerId, sharedRevision, on
   const currentRevision = snapshot?.current_revision ?? sharedRevision
   const referencedRevision = reference.startsWith('revision:') ? reference.slice('revision:'.length) : ''
   const visibleProposals = snapshot?.proposals.filter((proposal) => proposal.status !== 'awaiting_confirmation' || proposal.author_id === userId) ?? []
-  const tabLabels: Array<[Tab, string]> = [['discussion', '讨论'], ['decisions', '协商决策'], ['history', '版本历史']]
+  const tabLabels: Array<[Tab, string]> = [['assistant', 'AI 对话'], ['discussion', '讨论记录'], ['decisions', '协商决策'], ['history', '版本历史']]
 
   return (
     <section className="negotiation-workspace" aria-label={t('共同协商')}>
@@ -271,13 +576,94 @@ function NegotiationSession({ token, tripId, userId, ownerId, sharedRevision, on
       <div className="negotiation-tabs" role="tablist" aria-label={t('共同协商分页')}>
         {tabLabels.map(([id, label]) => <button key={id} id={`${tabsId}-${id}`} type="button" role="tab" aria-controls={`${tabsId}-${id}-panel`} aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)} onKeyDown={(event) => {
           const index = tabLabels.findIndex(([value]) => value === id)
-          const next = event.key === 'ArrowRight' ? (index + 1) % 3 : event.key === 'ArrowLeft' ? (index + 2) % 3 : event.key === 'Home' ? 0 : event.key === 'End' ? 2 : -1
+          const count = tabLabels.length
+          const next = event.key === 'ArrowRight' ? (index + 1) % count : event.key === 'ArrowLeft' ? (index + count - 1) % count : event.key === 'Home' ? 0 : event.key === 'End' ? count - 1 : -1
           if (next < 0) return
           event.preventDefault(); setTab(tabLabels[next][0]); document.getElementById(`${tabsId}-${tabLabels[next][0]}`)?.focus()
-        }}>{id === 'discussion' ? <MessageCircle size={16} aria-hidden="true" /> : id === 'history' ? <History size={16} aria-hidden="true" /> : <CheckCircle2 size={16} aria-hidden="true" />}{t(label)}</button>)}
+        }}>{id === 'assistant' ? <Sparkles size={16} aria-hidden="true" /> : id === 'discussion' ? <MessageCircle size={16} aria-hidden="true" /> : id === 'history' ? <History size={16} aria-hidden="true" /> : <CheckCircle2 size={16} aria-hidden="true" />}{t(label)}</button>)}
       </div>
-      {!snapshot && !pollError && <p className="negotiation-muted" role="status">{t('正在载入共同协商…')}</p>}
+      {!snapshot && !pollError && <SkeletonRows rows={3} label={t('正在载入共同协商…')} />}
       {snapshot && <>
+        <section id={`${tabsId}-assistant-panel`} role="tabpanel" aria-labelledby={`${tabsId}-assistant`} hidden={tab !== 'assistant'}>
+          {manualBase ? <section className="negotiation-manual" aria-label={t('手动修改')}>
+            <header className="negotiation-manual-head">
+              <button type="button" className="quiet-link" onClick={() => setManualBase(null)}>{t('返回对话')}</button>
+              <p className="negotiation-muted">{draftProposal ? t('手动修改会从当前私有建议继续。') : t('手动修改会从当前计划开始。')}</p>
+            </header>
+            <SharedPlanEditor latest={manualBase} mode="proposal" busy={disabled} onClose={() => setManualBase(null)} onSave={saveManual} />
+          </section> : <>
+            <p className="negotiation-muted">{t('建议只对你可见，确认发布后其他成员才能看到。')}</p>
+            <ol className="negotiation-chat" aria-label={t('AI 修改对话')}>
+              <li className="negotiation-chat-item is-assistant">
+                <div className="negotiation-chat-meta"><strong>Play Pair AI</strong></div>
+                <p>{t('告诉我想怎么改，我会只调整相关安排，先生成一份私有建议。')}</p>
+              </li>
+              {chat.map((item) => {
+                const live = item.proposal ? snapshot.proposals.find((proposal) => proposal.id === item.proposal!.id) ?? item.proposal : null
+                if (live?.status === 'withdrawn') return null
+                return <li className={`negotiation-chat-item is-${item.role}${item.tone ? ` is-${item.tone}` : ''}`} key={item.id}>
+                {item.role === 'user' ? <p>{item.text}</p> : item.proposal ? <SuggestionCard
+                  proposal={live ?? item.proposal}
+                  base={snapshot.current_plan}
+                  currentRevision={currentRevision}
+                  userId={userId}
+                  token={token}
+                  tripId={tripId}
+                  disabled={disabled}
+                  busy={busy}
+                  applying={applying?.id === item.proposal.id && applying.source === 'assistant'}
+                  error={actionError}
+                  onContinue={() => { setBaseProposal(item.proposal!); setAssistantInput(''); requestAnimationFrame(() => document.getElementById(`${tabsId}-assistant-input`)?.focus()) }}
+                  onConfirm={() => void confirmDraft(item.proposal!)}
+                  onWithdraw={() => void withdrawDraft(item.proposal!)}
+                  onApplyOpen={() => { setActionError(''); setApplying({ id: item.proposal!.id, source: 'assistant' }) }}
+                  onApplyCancel={() => setApplying(null)}
+                  onApply={() => void run('apply-proposal', () => api.applyPlanProposal(token, tripId, item.proposal!.id, currentRevision), (shared) => { notifyShared(shared); setApplying(null) })}
+                /> : <>
+                  <p>{item.text}</p>
+                  {item.tone === 'error' && <div className="negotiation-actions">
+                    <button type="button" className="button-secondary" disabled={disabled} onClick={() => void retryChat(item)}>{t('重试')}</button>
+                    <button type="button" className="button-secondary" disabled={disabled} onClick={() => void openManual()}>{t('转手动修改')}</button>
+                  </div>}
+                  {item.tone === 'question' && <div className="negotiation-actions">
+                    <button type="button" className="button-secondary" disabled={disabled} onClick={() => decideForMe(item.retry ?? '')}>{t('你帮我决定')}</button>
+                  </div>}
+                </>}
+              </li>})}
+              {draftProposal && !chat.some((item) => item.proposal?.id === draftProposal.id) && <li className="negotiation-chat-item is-assistant">
+                <SuggestionCard
+                  proposal={snapshot.proposals.find((proposal) => proposal.id === draftProposal.id) ?? draftProposal}
+                  base={snapshot.current_plan}
+                  currentRevision={currentRevision}
+                  userId={userId}
+                  token={token}
+                  tripId={tripId}
+                  disabled={disabled}
+                  busy={busy}
+                  applying={applying?.id === draftProposal.id && applying.source === 'assistant'}
+                  error={actionError}
+                  onContinue={() => { setBaseProposal(draftProposal); setAssistantInput(''); requestAnimationFrame(() => document.getElementById(`${tabsId}-assistant-input`)?.focus()) }}
+                  onConfirm={() => void confirmDraft(draftProposal)}
+                  onWithdraw={() => void withdrawDraft(draftProposal)}
+                  onApplyOpen={() => { setActionError(''); setApplying({ id: draftProposal.id, source: 'assistant' }) }}
+                  onApplyCancel={() => setApplying(null)}
+                  onApply={() => void run('apply-proposal', () => api.applyPlanProposal(token, tripId, draftProposal.id, currentRevision), (shared) => { notifyShared(shared); setApplying(null) })}
+                />
+              </li>}
+            </ol>
+            <form className="negotiation-composer" onSubmit={(event) => { event.preventDefault(); void askAssistant(assistantInput) }}>
+              <label className="composer-label" htmlFor={`${tabsId}-assistant-input`}><span>{t('描述你想怎么改')}</span></label>
+              <textarea ref={assistantField} id={`${tabsId}-assistant-input`} rows={2} maxLength={4000} value={assistantInput} disabled={disabled} placeholder={t('例如：第二天别起那么早，市场挪到中午，其他先不动')} onChange={(event) => setAssistantInput(event.target.value)} />
+              {tab === 'assistant' && busy === 'plan-ai' && <TravelThinking message={t(baseProposal ? '正在整理这次改动…' : '正在把你的想法排进行程…')} />}
+              <div className="negotiation-actions">
+                <button className="button-primary" type="submit" disabled={disabled || !assistantInput.trim()}>{busy === 'plan-ai' ? t('AI 正在生成建议…') : <><Send size={15} aria-hidden="true" />{t('发送给 AI')}</>}</button>
+                <button type="button" className="button-secondary" disabled={disabled || busy === 'plan-ai'} onClick={() => void openManual()}><PenLine size={15} aria-hidden="true" />{t('手动修改')}</button>
+                <button type="button" className="quiet-link" disabled={disabled || busy === 'plan-ai'} onClick={() => decideForMe()}>{t('你帮我决定')}</button>
+              </div>
+              {baseProposal && <p className="negotiation-muted">{t('正在基于上一份私有建议调整。')}</p>}
+            </form>
+          </>}
+        </section>
         <section id={`${tabsId}-discussion-panel`} role="tabpanel" aria-labelledby={`${tabsId}-discussion`} hidden={tab !== 'discussion'}>
           <p className="negotiation-muted">{t('成员')}：{snapshot.members.map((member) => memberName(member.user_id)).join(' · ')}</p>
           {hasOlder && <button type="button" className="quiet-link" disabled={disabled} onClick={() => void run('older-messages', () => api.listDiscussionMessages(token, tripId, 30, messages[0]?.sequence ?? 0), (page) => { setMessages((current) => chronological(current, page.messages)); setHasOlder(page.messages.length === 30) })}>{t('载入更早讨论')}</button>}
@@ -310,23 +696,38 @@ function NegotiationSession({ token, tripId, userId, ownerId, sharedRevision, on
             <h3 id={`${tabsId}-proposals`}>{t('计划建议')}</h3>
             <p className="negotiation-muted">{t('建议先由作者私下审阅，明确确认后才公开。公开与应用是两个独立操作。')}</p>
             {!manualBase && <button type="button" className="button-secondary" disabled={disabled} onClick={() => void run('open-proposal', () => api.getSharedPlan(token, tripId), setManualBase)}>{t('创建计划建议')}</button>}
-            {manualBase && <SharedPlanEditor latest={manualBase} mode="proposal" busy={disabled} onClose={() => setManualBase(null)} onSave={async (_revision, plan, confirmed) => ({ ok: await run('create-proposal', () => api.createPlanProposal(token, tripId, { plan, confirmed_todos: confirmed }), () => { setManualBase(null); callbacks.current.onToast(t('计划建议已保存为私有草稿，请先检查，再明确确认公开。')) }) })} />}
-            <div className="negotiation-form negotiation-assistant"><label>{t('计划修改请求')}<textarea rows={2} maxLength={4000} value={planInstruction} onChange={(event) => setPlanInstruction(event.target.value)} /></label><div className="negotiation-actions"><button type="button" className="button-secondary" disabled={disabled || !planInstruction.trim()} onClick={() => void askPlanAI()}><Sparkles size={16} aria-hidden="true" />{busy === 'plan-ai' ? t('AI 正在处理…') : t('请 AI 提出计划建议')}</button></div></div>
+            {manualBase && <SharedPlanEditor latest={manualBase} mode="proposal" busy={disabled} onClose={() => setManualBase(null)} onSave={async (_revision, plan, confirmed) => ({ ok: await run('create-proposal', () => api.createPlanProposal(token, tripId, { plan, confirmed_assumptions: confirmed }), () => { setManualBase(null); callbacks.current.onToast(t('计划建议已保存为私有草稿，请先检查，再明确确认公开。')) }) })} />}
+            <PlanAssistantForm
+              key={initialInstructionVersion ?? 0}
+              token={token}
+              tripId={tripId}
+              disabled={disabled}
+              busy={busy}
+              run={run}
+              proof={proof}
+              onToast={(message) => callbacks.current.onToast(message)}
+              setActionController={(controller) => { actionController.current = controller }}
+              initialInstruction={initialInstruction}
+              active={tab === 'decisions'}
+            />
             {visibleProposals.length === 0 && <p className="negotiation-muted">{t('还没有计划建议。')}</p>}
-            {visibleProposals.map((proposal) => <article className="negotiation-card" aria-label={proposal.plan.title} key={proposal.id}>
+            {visibleProposals.map((proposal) => {
+              const summary = summarizePlanChanges(snapshot.current_plan, proposal.plan)
+              return <article className="negotiation-card" aria-label={proposal.plan.title} key={proposal.id}>
               <div className="negotiation-item-meta"><h4>{proposal.plan.title || t('行程计划')}</h4><span>{proposal.author_id === userId ? t('你') : memberName(proposal.author_id)}</span></div>
               <p className="negotiation-status">{t(proposal.status === 'awaiting_confirmation' ? '私有 · 等待你确认' : proposal.status === 'pending' ? '已公开 · 待处理' : proposal.status === 'applied' ? '已应用' : '已撤回')}{proposal.source === 'ai' ? ` · ${t('AI 建议')}` : ` · ${t('成员建议')}`}</p>
               {(proposal.status === 'awaiting_confirmation' || proposal.status === 'pending') && <PlanChangePreview before={snapshot.current_plan} after={proposal.plan} />}
+              {proposal.status === 'awaiting_confirmation' && !summary.hasChanges && <p className="negotiation-muted" role="status">{t('这份建议与当前计划相同，没有可发布的改动。')}</p>}
               {proposal.problems.length > 0 && <div><p className="negotiation-muted">{t('以下是上次校验记录，应用时会按当前需求重新检查。')}</p><ul className="negotiation-problems">{proposal.problems.map((problem) => <li key={problem}>{problem}</li>)}</ul></div>}
-              <details open={proposal.status === 'awaiting_confirmation' && proposal.author_id === userId}><summary>{t('检查完整建议')}</summary><PlanPreview plan={proposal.plan} confirmed={proposal.confirmed_todos} /></details>
+              <details open={proposal.status === 'awaiting_confirmation' && proposal.author_id === userId}><summary>{t('检查完整建议')}</summary><PlanPreview plan={proposal.plan} confirmed={proposal.confirmed_assumptions} token={token} tripId={tripId} /></details>
               {proposal.status !== 'awaiting_confirmation' && proposal.status !== 'withdrawn' && <Positions targetType="proposal" targetId={proposal.id} userId={userId} snapshot={snapshot} disabled={disabled} readOnly={proposal.status !== 'pending'} memberName={memberName} onSet={(stance) => run('position', () => api.setPosition(token, tripId, { target_type: 'proposal', target_id: proposal.id, stance }))} />}
               {proposal.author_id === userId && <div className="negotiation-actions">
-                {proposal.status === 'awaiting_confirmation' && <button type="button" className="button-primary" disabled={disabled} onClick={() => void run('confirm-proposal', () => api.confirmPlanProposal(token, tripId, proposal.id))}>{t('确认并公开建议')}</button>}
-                {proposal.status === 'pending' && <button type="button" className="button-primary" disabled={disabled} onClick={() => { setActionError(''); setApplying(proposal.id) }}>{t('应用建议')}</button>}
+                {proposal.status === 'awaiting_confirmation' && <button type="button" className="button-primary" disabled={disabled || !summary.hasChanges} onClick={() => void confirmDraft(proposal)}>{t('确认并公开建议')}</button>}
+                {proposal.status === 'pending' && <button type="button" className="button-primary" disabled={disabled} onClick={() => { setActionError(''); setApplying({ id: proposal.id, source: 'decisions' }) }}>{t('应用建议')}</button>}
                 {(proposal.status === 'awaiting_confirmation' || proposal.status === 'pending') && <button type="button" className="button-secondary" disabled={disabled} onClick={() => void run('withdraw-proposal', () => api.withdrawPlanProposal(token, tripId, proposal.id))}>{t('撤回建议')}</button>}
               </div>}
-              {applying === proposal.id && <Confirmation label={t('应用建议')} disabled={disabled} error={actionError} onCancel={() => setApplying(null)}><h4>{t('将此建议应用到当前计划？')}</h4><p>{t('当前修订')} {currentRevision} · {t('服务会重新核对当前约束，成功后生成新版本。')}</p><PlanChangePreview before={snapshot.current_plan} after={proposal.plan} /><div className="negotiation-actions"><button type="button" className="button-secondary" disabled={disabled} onClick={() => setApplying(null)}>{t('取消')}</button><button type="button" className="button-primary" disabled={disabled} onClick={() => void run('apply-proposal', () => api.applyPlanProposal(token, tripId, proposal.id, currentRevision), (shared) => { notifyShared(shared); setApplying(null) })}>{t('确认应用')}</button></div></Confirmation>}
-            </article>)}
+              {applying?.id === proposal.id && applying.source === 'decisions' && <Confirmation label={t('应用建议')} disabled={disabled} error={actionError} onCancel={() => setApplying(null)}><h4>{t('将此建议应用到当前计划？')}</h4><p>{t('当前修订')} {currentRevision} · {t('服务会重新核对当前约束，成功后生成新版本。')}</p><PlanChangePreview before={snapshot.current_plan} after={proposal.plan} /><div className="negotiation-actions"><button type="button" className="button-secondary" disabled={disabled} onClick={() => setApplying(null)}>{t('取消')}</button><button type="button" className="button-primary" disabled={disabled} onClick={() => void run('apply-proposal', () => api.applyPlanProposal(token, tripId, proposal.id, currentRevision), (shared) => { notifyShared(shared); setApplying(null) })}>{busy === 'apply-proposal' ? t('应用中…') : t('确认应用')}</button></div></Confirmation>}
+            </article>})}
           </section>
         </section>
         <section id={`${tabsId}-history-panel`} role="tabpanel" aria-labelledby={`${tabsId}-history`} hidden={tab !== 'history'}>
@@ -335,6 +736,40 @@ function NegotiationSession({ token, tripId, userId, ownerId, sharedRevision, on
       </>}
     </section>
   )
+}
+
+function PlanAssistantForm({ token, tripId, disabled, busy, run, proof, onToast, setActionController, initialInstruction, active }: {
+  token: string
+  tripId: string
+  disabled: boolean
+  busy: string
+  run: Run
+  proof: ReturnType<typeof useProofAction>
+  onToast: (message: string) => void
+  setActionController: (controller: AbortController) => void
+  initialInstruction?: string
+  active: boolean
+}) {
+  const [instruction, setInstruction] = useState(initialInstruction ?? '')
+  const input = useRef<HTMLTextAreaElement>(null)
+
+  useEffect(() => {
+    if (initialInstruction) input.current?.focus()
+  }, [initialInstruction])
+
+  async function ask() {
+    const value = instruction.trim()
+    if (!value) return
+    const controller = new AbortController()
+    setActionController(controller)
+    await run('plan-ai', () => proof.run('ai_discussion', (pow) => api.assistPlan(token, tripId, { instruction: value, ...(pow ? { pow } : {}) }, controller.signal), token), () => onToast(t('计划建议已保存为私有草稿，请先检查，再明确确认公开。')))
+  }
+
+  return <div className="negotiation-form negotiation-assistant">
+    <label>{t('计划修改请求')}<textarea ref={input} rows={2} maxLength={4000} value={instruction} onChange={(event) => setInstruction(event.target.value)} /></label>
+    {active && busy === 'plan-ai' && <TravelThinking message={t('正在把你的想法排进行程…')} />}
+    <div className="negotiation-actions"><button type="button" className="button-secondary" disabled={disabled || !instruction.trim()} onClick={() => void ask()}><Sparkles size={16} aria-hidden="true" />{busy === 'plan-ai' ? t('AI 正在处理…') : t('请 AI 提出计划建议')}</button></div>
+  </div>
 }
 
 function RequirementForm({ token, tripId, userId, snapshot, disabled, run, memberName }: { token: string; tripId: string; userId: string; snapshot: Snapshot; disabled: boolean; run: Run; memberName: (id: string) => string }) {
@@ -457,7 +892,7 @@ function VersionHistory({ active, token, tripId, currentRevision, currentPlan, d
       <p className="negotiation-muted">{t('历史版本保持不变。回溯会按当前约束重新校验并新增修订。')}</p>
       {error && <p className="form-error" role="alert">{error}</p>}
       {error && <button type="button" className="button-secondary" disabled={disabled} onClick={() => void run('reload-history', () => api.getSharedPlanHistory(token, tripId), (page) => { setHistory(page.revisions); setMore(page.revisions.length === 20); setError(''); setLoaded(true) })}>{t('重新载入历史')}</button>}
-      {!loaded && !error && <p className="negotiation-muted" role="status">{t('正在载入历史版本…')}</p>}
+      {!loaded && !error && <SkeletonRows rows={3} label={t('正在载入历史版本…')} />}
       {loaded && history.length === 0 && !error && <p className="negotiation-muted">{t('暂无历史版本。')}</p>}
       <ol className="negotiation-history">
         {history.map((version) => (
@@ -466,7 +901,7 @@ function VersionHistory({ active, token, tripId, currentRevision, currentPlan, d
               <h4>{t('修订')} {version.revision} · {version.plan.title}</h4>
               <small>{memberName(version.editor_id)} · {formatDate(version.updated_at)}</small>
             </div>
-            <details><summary>{t('查看完整版本')}</summary><PlanPreview plan={version.plan} confirmed={version.confirmed_todos} /></details>
+            <details><summary>{t('查看完整版本')}</summary><PlanPreview plan={version.plan} confirmed={version.confirmed_assumptions} token={token} tripId={tripId} /></details>
             <div className="negotiation-actions">
               <button type="button" className="button-secondary" disabled={disabled || version.revision === currentRevision} onClick={() => void run('compare', () => api.compareSharedPlan(token, tripId, version.revision, currentRevision), (result) => { setComparison(result); setComparisonPlans({ before: version.plan, after: currentPlan }) })}>{t('与当前版本比较')}</button>
               <button type="button" className="button-secondary" disabled={disabled || version.revision === currentRevision} onClick={() => { clearError(); setRestoring(version) }}>{t('恢复此版本')}</button>

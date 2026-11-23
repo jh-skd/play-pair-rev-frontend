@@ -1,0 +1,14 @@
+.skeleton-rows { display:grid; gap:9px; }
+.skeleton-card { display:grid; gap:8px; padding:13px 14px; border:1px solid #e6ece0; border-radius:12px; background:#fffefa; }
+.skeleton-row { display:grid; gap:6px; padding:11px 12px; border:1px solid #e6ece0; border-radius:10px; background:#fffefa; }
+.skeleton-chat-row { display:flex; align-items:center; gap:10px; padding:9px 8px; }
+.skeleton-stack { flex:1; display:grid; gap:6px; min-width:0; }
+.skeleton-avatar { flex:none; width:34px; height:34px; border-radius:10px; background:#e9f0e3; }
+.skeleton-line { display:block; width:100%; height:9px; border-radius:999px; background:linear-gradient(90deg,#eef3e8 25%,#f8fbf5 50%,#eef3e8 75%); background-size:220% 100%; animation:skeleton-shimmer 1.5s ease-in-out infinite; }
+.skeleton-line.is-short { width:38%; }
+.skeleton-line.is-mid { width:62%; }
+.skeleton-chat-row .skeleton-line { height:8px; }
+@keyframes skeleton-shimmer { 0% { background-position:120% 0; } 100% { background-position:-120% 0; } }
+@media (prefers-reduced-motion:reduce) {
+  .skeleton-line { animation:none; }
+}
