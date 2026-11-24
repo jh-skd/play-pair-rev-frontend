@@ -35,21 +35,22 @@ StuTrade/
   play-pair-rev-frontend/
 ```
 
-在 WSL/Linux 终端按后端 README 准备环境并完成数据库迁移，再启动联合服务。以下先假设当前目录是前端仓库根目录；前端依赖须由 pnpm 预先安装：
+在 WSL/Linux 终端按后端仓库 `docs/本地运行手册.md` 准备环境（Windows + WSL、Docker Desktop、
+`.env`、数据库和常见故障均有逐步说明）。前端依赖须由 pnpm 预先安装，然后在后端目录用统一入口启动联合服务：
 
 ```sh
 pnpm install --frozen-lockfile
 cd ../play-pair-rev
-cp .env.example .env
-# 在 .env 中填好 DATABASE_URL 或 TEST_DATABASE_URL、DEEPSEEK_API_KEY；地点接口另配 AMAP_API_KEY
-set -a; . ./.env; set +a
-make db-up
-export DATABASE_URL="${DATABASE_URL:-$TEST_DATABASE_URL}"
-make migrate
-make dev
+cp .env.example .env      # 首次；在 .env 填 DEEPSEEK_API_KEY，地点接口另配 AMAP_API_KEY
+make local                # 起数据库 + 迁移 + 同时启动 Go API 与 Vite
 ```
 
-`make dev` 会同时启动本地 Go API 与 Vite；它本身不会安装前端依赖、启动数据库或执行迁移。标准同级克隆目录是 `../play-pair-rev-frontend`，可直接运行 `make dev`。当前 Codex 工作区目录名带 `-work` 后缀，从后端目录运行时需改用 `FRONTEND_DIR="$(pwd)/../play-pair-rev-frontend-work" make dev`。脚本读取后端 `.env`，并将 `DATABASE_URL`（若未设置则用 `TEST_DATABASE_URL`）交给 Go API；`BACKEND_URL` 供 Vite 同源代理使用。访问 `http://127.0.0.1:5173`。
+`make local` 复用 `make db-up`、`make migrate` 与 `scripts/dev-local.sh`，会先检查 Docker
+和 `.env`；`Ctrl + C` 一起停止。只在数据库与迁移已就绪时，也可直接 `make dev`。
+`make dev` 会同时启动本地 Go API 与 Vite；它本身不会安装前端依赖、启动数据库或执行迁移。
+标准同级克隆目录是 `../play-pair-rev-frontend`，可直接运行 `make dev`。脚本读取后端 `.env`，
+并将 `DATABASE_URL`（若未设置则用 `TEST_DATABASE_URL`）交给 Go API；`BACKEND_URL`
+供 Vite 同源代理使用。访问 `http://127.0.0.1:5173`。
 
 ## 开发验证
 
