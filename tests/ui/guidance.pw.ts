@@ -53,8 +53,9 @@ test('recommendation is last and asks AI to generate a complete plan with assump
   await expect(card).toHaveCount(0)
   const sent = mockApi.calls.find((call) => call.method === 'POST' && call.path.endsWith('/messages'))
   const message = (sent?.body as { message: string }).message
-  expect(message).toContain('生成完整计划')
-  expect(message).toContain('AI 假设')
+  expect(message).toContain(dates.title)
+  expect(message).toContain('recommend an option and draft the full itinerary')
+  expect(message).toMatch(/label (?:any )?provisional choices as assumptions/i)
 })
 
 test('generate now sends an explicit complete-plan request when details are missing', async ({ page, mockApi }) => {
@@ -65,8 +66,8 @@ test('generate now sends an explicit complete-plan request when details are miss
   await expect(card).toHaveCount(0)
   const sent = mockApi.calls.find((call) => call.method === 'POST' && call.path.endsWith('/messages'))
   const message = (sent?.body as { message: string }).message
-  expect(message).toContain('完整计划')
-  expect(message).toContain('AI 假设')
+  expect(message).toContain('draft the full itinerary now')
+  expect(message).toMatch(/label (?:any )?provisional choices as assumptions/i)
 })
 
 test('multi-select survives failure and reload restores server question', async ({ page, mockApi }) => {

@@ -94,7 +94,7 @@ jobs:
       - name: Notify backend deployment
         env:
           GH_TOKEN: ${{ secrets.PLAY_PAIR_BACKEND_DEPLOY_TOKEN }}
-          BACKEND_REPOSITORY: ${{ vars.BACKEND_REPOSITORY || 'Jason-skd/play-pair-rev' }}
+          BACKEND_REPOSITORY: ${{ vars.BACKEND_REPOSITORY || format('{0}/play-pair-rev', github.repository_owner) }}
           WEB_IMAGE: ${{ steps.image.outputs.reference }}
         run: |
           test -n "$GH_TOKEN" || {

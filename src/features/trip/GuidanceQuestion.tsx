@@ -28,9 +28,9 @@ export function GuidanceQuestion({ question, disabled, onSend }: {
     setFailed(false)
     try {
       const text = value === '__generate__'
-        ? 'Please draft the itinerary now. Label any provisional choices as assumptions.'
+        ? 'Please draft the full itinerary now. Label any provisional choices as assumptions.'
         : value === '__recommend__'
-          ? `For “${question.title}”, please recommend an option and draft the itinerary. Label provisional choices as assumptions.`
+          ? `For “${question.title}”, please recommend an option and draft the full itinerary. Label provisional choices as assumptions.`
           : `For “${question.title}”, my choice is: ${value}`
       setFailed(!await onSend(text))
     } catch {
