@@ -11,6 +11,8 @@ import { MediaImage } from './MediaImage'
 import { TripCoverEditor } from './TripCoverEditor'
 import { imageSubjectKey } from './trip-image-binding'
 import { loadTripCover } from './trip-cover'
+import { TripSuggestions } from './TripSuggestions'
+import { suggestionReadKey } from './suggestion-receipts'
 
 export function MetaRow({ label, value }: { label: string; value: string }) {
   return <div className="meta-row"><span>{label}</span><strong>{value}</strong></div>
@@ -100,11 +102,11 @@ export function PlanDetail({
   current = false,
   preview = false,
   problems,
-  confirmed,
+  readerId,
+  recordedConfirmations,
   readOnly,
   busy,
   canPublish,
-  onConfirm,
   onPublish,
   token,
   tripId,
@@ -116,11 +118,11 @@ export function PlanDetail({
   /** Read-only suggestion/history previews preserve the recorded confirmation state. */
   preview?: boolean
   problems: string[]
-  confirmed: Set<string>
+  readerId?: string
+  recordedConfirmations?: readonly string[]
   readOnly: boolean
   busy: boolean
   canPublish: boolean
-  onConfirm: (ids: string[]) => void
   onPublish: () => void
   /** Session token used for attributed image search; omitted in read-only previews. */
   token?: string
@@ -154,21 +156,7 @@ export function PlanDetail({
   const status = preview ? t('此版本预览') : current ? t('当前共享计划') : readOnly ? t('已发布') : t('当前草稿')
   const budgetText = typeof draft.budget?.total_minor === 'number' ? formatMoney(draft.budget.total_minor, draft.budget.currency) : t('待估算')
 
-  function toggleAssumption(id: string) {
-    const next = new Set(confirmed)
-    if (next.has(id)) next.delete(id)
-    else next.add(id)
-    onConfirm([...next])
-  }
-
-  function assumptionRows() {
-    return <div className="assumptions-list">{draft.assumptions?.map((item) => (
-      <label className={`assumption-row ${confirmed.has(item.id) || (readOnly && !preview) ? 'checked' : ''}`} key={item.id}>
-        <input type="checkbox" aria-label={item.text} checked={(readOnly && !preview) || confirmed.has(item.id)} disabled={readOnly || busy} onChange={() => toggleAssumption(item.id)} />
-        <span className="custom-check"><Check size={13} /></span><span>{item.text}<small className="assumption-state" aria-hidden="true">{confirmed.has(item.id) || (readOnly && !preview) ? t('已确认') : t('AI 建议，待确认')}</small></span>
-      </label>
-    ))}</div>
-  }
+  const readKey = suggestionReadKey(readerId, tripId)
 
   return (
     <div className="plan-detail journey-plan">
@@ -263,12 +251,7 @@ export function PlanDetail({
         </section>
       )}
 
-      {(draft.assumptions?.length ?? 0) > 0 && (!readOnly || preview) && (
-        <section className="journey-assumptions">
-          <div className="journey-assumption-head"><CircleHelp size={18} /><div><h3>{t(preview ? '此版本中的假设' : 'AI 的暂定假设')}</h3><p>{preview ? t('假设确认状态按此版本记录显示。') : t('这些假设会随 V1 一起发布，之后仍可修改。')}</p></div></div>
-          {assumptionRows()}
-        </section>
-      )}
+      {Boolean(draft.assumptions?.length) && <TripSuggestions key={readKey} items={draft.assumptions} readKey={readKey} recordedConfirmations={recordedConfirmations} />}
 
       {pendingFacts.length > 0 && <section className="plan-section pending-facts-section"><div className="plan-section-title"><span className="section-symbol amber"><TriangleAlert size={16} /></span><div><h3>{t('需要核实')}</h3><p>{t('出发前复核价格、营业时间等信息')}</p></div></div><div className="fact-list">{pendingFacts.map((fact, index) => <div className="fact-row" key={`${index}-${fact.claim}`}><span><TriangleAlert size={15} /></span><div><strong>{fact.claim}</strong>{fact.note && <p>{fact.note}</p>}{fact.source_urls?.map((url) => <a href={url} target="_blank" rel="noreferrer" key={url}>{url}</a>)}</div><small>{t('待核实')}</small></div>)}</div></section>}
 
@@ -285,8 +268,6 @@ export function PlanDetail({
             <div className="plan-section-title"><span className="section-symbol lavender"><CircleHelp size={16} /></span><div><h3>{t('尚未确定')}</h3><p>{t('出发前需要确认的信息')}</p></div></div>
             {additionalUnresolved.length > 0 ? <ul className="plain-list">{additionalUnresolved.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}</ul> : <p className="muted-copy">{t('目前没有额外未解决事项。')}</p>}
           </section>
-
-          {(draft.assumptions?.length ?? 0) > 0 && readOnly && !preview && <section className="plan-section assumptions-section"><div className="plan-section-title"><span className="section-symbol amber"><CircleHelp size={16} /></span><div><h3>{t('需要你确认的假设')}</h3><p>{t('已随 V1 发布')}</p></div></div>{assumptionRows()}</section>}
 
           {draft.constraints && <section className="plan-section"><div className="plan-section-title"><span className="section-symbol blue"><Check size={16} /></span><div><h3>{t('硬性边界')}</h3><p>{t('不可被偏好或推荐结果覆盖的条件')}</p></div></div><div className="constraint-list"><MetaRow label={t('最早日期')} value={draft.constraints.earliest_date || t('未设置')} /><MetaRow label={t('最晚日期')} value={draft.constraints.latest_date || t('未设置')} /><MetaRow label={t('预算上限')} value={draft.constraints.max_budget_minor === null ? t('未设置') : formatMoney(draft.constraints.max_budget_minor, draft.budget.currency)} /><MetaRow label={t('必须包含')} value={draft.constraints.required_destinations.join(getStoredLocale() === 'en' ? ', ' : '、') || t('未设置')} /></div></section>}
 

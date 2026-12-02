@@ -51,10 +51,10 @@ test('trip tools follow the real draft and preview each stop before returning to
   await player.getByRole('button', { name: '返回行程总览' }).click()
   await expect(player).toHaveCount(0)
 
-  await page.getByRole('button', { name: '查看完整计划与假设' }).click()
+  await page.getByRole('button', { name: '查看完整计划与建议' }).click()
   await expect(page.getByRole('region', { name: '计划' }).getByRole('heading', { name: '杭州两日出行' })).toBeVisible()
   await page.getByRole('button', { name: '返回聊天' }).click()
-  await expect(page.getByRole('button', { name: '查看完整计划与假设' })).toBeFocused()
+  await expect(page.getByRole('button', { name: '查看完整计划与建议' })).toBeFocused()
   expect(mockApi.count('POST', '/trips/trip-a/messages')).toBe(0)
 })
 
@@ -155,29 +155,6 @@ for (const scenario of [{ name: 'successful', status: 200 }, { name: 'unauthoriz
   })
 }
 
-test('A delayed assumption confirmation cannot replace B', async ({ page, mockApi }) => {
-  const pending = mockApi.hold('PUT', '/trips/trip-a/assumptions')
-  await openTrip(page)
-  await page.getByRole('button', { name: '查看完整计划与假设' }).click()
-  // This checkbox is server-controlled and must stay unchecked until confirmation returns.
-  await page.getByRole('checkbox', { name: '周六上午九点可以到达' }).click()
-  const request = await pending.requested
-  expect(request.request().postDataJSON()).toEqual({ revision: 1, assumption_ids: ['arrival'] })
-  await page.getByRole('navigation', { name: '我的群聊' }).getByRole('link').filter({ hasText: tripB.idea }).click()
-  await expect(page).toHaveURL('/trips/' + tripB.id)
-  await openChat(page)
-  await expect(page.getByRole('heading', { level: 1, name: tripB.idea })).toBeVisible()
-  const response = page.waitForResponse((item) => item.url().endsWith('/api/trips/trip-a/assumptions'))
-  await pending.respond(makePlanning(tripA, { revision: 99, confirmed_assumptions: ['arrival'] }))
-  await (await response).finished()
-  await settleBrowser(page)
-  await expect(page.getByRole('heading', { level: 1, name: tripB.idea })).toBeVisible()
-  await expect(page.getByText('B 的讨论记录', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: '查看完整计划与假设' }).click()
-  await expect(page.getByRole('checkbox', { name: '周六上午九点可以到达' })).not.toBeChecked()
-  await expect(page.getByRole('checkbox', { name: '周六上午九点可以到达' })).toBeEnabled()
-})
-
 test('Returning from A to B to A also ignores the older A request', async ({ page, mockApi }) => {
   const pending = mockApi.hold('POST', '/trips/trip-a/messages')
   await openTrip(page)
@@ -267,14 +244,14 @@ test('Creating a trip cannot be dismissed while its request is pending', async (
 test('The plan opens from the workbench and returns to the chat; only secondary plan details collapse', async ({ page, mockApi }) => {
   mockApi.states.set(tripA.id, makePlanning(tripA, { problems: ['activities are required'] }))
   await openTrip(page)
-  await page.getByRole('button', { name: '查看完整计划与假设' }).click()
+  await page.getByRole('button', { name: '查看完整计划与建议' }).click()
   await expect(page.getByRole('region', { name: '计划' })).toBeVisible()
   await expect(page.locator('#discussion-panel')).toBeHidden()
   await expect(page.getByRole('button', { name: '返回聊天' })).toBeFocused()
   const details = page.locator('.more-plan-details')
   await expect(details).not.toHaveAttribute('open', '')
   await expect(page.getByText('缺少行程活动', { exact: true })).toBeVisible()
-  await expect(page.getByRole('checkbox', { name: '周六上午九点可以到达' })).toBeVisible()
+  await expect(page.getByRole('region', { name: '行程建议' }).getByText('周六上午九点可以到达')).toBeVisible()
   await expect(page.getByText('景区营业时间需要再次核实', { exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: '硬性边界', exact: true })).toBeHidden()
   await expect(page.getByRole('heading', { name: '信息依据', exact: true })).toBeHidden()
@@ -297,7 +274,7 @@ for (const width of [1440, 390, 320]) {
   test('Plan layout has no horizontal overflow at ' + width + 'px and captures the release area', async ({ page }) => {
     await page.setViewportSize({ width, height: width > 1000 ? 1000 : 844 })
     await openTrip(page)
-    await page.getByRole('button', { name: '查看完整计划与假设' }).click()
+    await page.getByRole('button', { name: '查看完整计划与建议' }).click()
     await expect(page.getByRole('heading', { name: '行程安排', exact: true })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     await mkdir('output/playwright', { recursive: true })

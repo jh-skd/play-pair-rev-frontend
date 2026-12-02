@@ -168,7 +168,7 @@ export function SharedPlanEditor({
           <div>
             <strong>{t(`其他成员刚刚保存了修订 ${latest.revision}。`)}</strong>
             <p>{t('你的修改还在，没有被保存。请先看一下最新版本：可以放弃自己的修改，也可以基于最新版本继续保存，届时表单中的内容会替换最新版本的对应部分，对方新增的需要会保留。')}</p>
-            <details><summary>{t('查看最新版本')}</summary><PlanDetail draft={latest.plan} current problems={[]} confirmed={new Set(latest.confirmed_assumptions)} readOnly busy={false} canPublish={false} onConfirm={() => undefined} onPublish={() => undefined} /></details>
+            <details><summary>{t('查看最新版本')}</summary><PlanDetail draft={latest.plan} current problems={[]} readOnly busy={false} canPublish={false} onPublish={() => undefined} /></details>
             <div className="shared-conflict-actions">
               <button type="button" className="button-secondary" disabled={editingDisabled} onClick={onClose}>{t('放弃我的修改')}</button>
               <button type="button" className="button-primary" disabled={editingDisabled} onClick={() => { setBase(latest); setError('') }}>{t('基于最新版本继续编辑')}</button>

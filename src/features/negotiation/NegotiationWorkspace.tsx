@@ -85,7 +85,7 @@ function chronological(previous: Message[], incoming: Message[]) {
 }
 
 function PlanPreview({ plan, confirmed, token, tripId }: { plan: PlanDraft; confirmed: string[]; token: string; tripId: string }) {
-  return <PlanDetail draft={plan} preview problems={[]} confirmed={new Set(confirmed)} readOnly busy={false} canPublish={false} onConfirm={() => undefined} onPublish={() => undefined} token={token} tripId={tripId} />
+  return <PlanDetail draft={plan} preview problems={[]} recordedConfirmations={confirmed} readOnly busy={false} canPublish={false} onPublish={() => undefined} token={token} tripId={tripId} />
 }
 
 function SuggestionCard({

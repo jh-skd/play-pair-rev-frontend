@@ -44,13 +44,6 @@ test('the first generated draft automatically opens the plan', async ({ page, mo
   await expect(page.getByRole('heading', { name: '行程安排', exact: true })).toBeVisible()
 })
 
-test('a complete draft publishes without confirming every AI assumption first', async ({ page, mockApi }) => {
-  mockApi.states.set(tripA.id, makePlanning(tripA, { problems: [], confirmed_assumptions: [], draft: makeDraft('杭州') }))
-  await page.goto('/trips/' + tripA.id)
-  await expect(page.getByRole('button', { name: '发布 V1', exact: true })).toBeEnabled()
-  await expect(page.getByText('计划可以发布为 V1。', { exact: true })).toBeVisible()
-})
-
 test('a published trip opens on the itinerary plan instead of the chat', async ({ page, mockApi }) => {
   publishTrip(mockApi, tripA)
   await page.goto('/trips/' + tripA.id)
