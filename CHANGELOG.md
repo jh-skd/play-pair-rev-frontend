@@ -1,5 +1,11 @@
 # 变更记录
 
+## 待发布：移除 GHCR 镜像发布工作流，改用本地源码构建部署
+
+- 移除 `.github/workflows/release.yml`，不再在稳定 `vX.Y.Z` tag 时推送 Web 镜像至 GHCR 或触发后端 repository dispatch。
+- 生产 Web 镜像改由后端仓库通过 `make prod-up` / `make prod-update` 从同级 `play-pair-rev-frontend` 源码目录基于 `Dockerfile` 本地构建。
+- `check.yml` 与 `tauri-build.yml` 工作流保持不变。
+
 ## 待发布：行程地图、英文助手与阅读建议
 
 - 规划聊天可直接打开地图、按天筛选或定位行程中的地点；预览可沿已取得的真实路线播放。公网通过独立的 HTTPS 地图域名，本地 5197 / 5217 继续使用本机地图。样例入口 `/preview/journey`。

@@ -35,7 +35,7 @@ TypeScript 类型；后端 `make dev` 只负责联合启动服务。
 
 已实施并合入上线准入前端（`f2cdb63`，Issue #2 已关闭）：管理员控制台、注册码注册、PoW 与错误状态。真实供应商、原生及真实移动设备验收、Pen 同步仍待收尾。
 
-已实施 Web 镜像的稳定 tag 构建、GHCR 发布和后端部署通知。待收尾：补记提交 hash。
+已移除 Web 镜像的 GHCR 发布与后端工作流通知，改为由后端仓库通过 `make prod-up` / `make prod-update` 从同级 `play-pair-rev-frontend` 源码目录本地构建生产 Web 镜像。
 已实施默认 English 界面及可保存的简体中文切换；待收尾：同步 Pen 设计文件及验证真实 Tauri 原生界面。
 
 ## 里程碑与验收清单
