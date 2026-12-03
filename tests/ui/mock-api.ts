@@ -1,5 +1,5 @@
 import { test as base, expect, type Page, type Route } from '@playwright/test'
-import type { MediaImage, PlanDraft, PlanningState, SharedPlan, Trip, TripCover, User } from '../../src/domain'
+import type { MediaImage, PlanDraft, PlanningState, PublishedPlan, SharedPlan, Trip, TripCover, User } from '../../src/domain'
 
 const testOrigin = 'http://127.0.0.1:5191'
 
@@ -132,7 +132,7 @@ export class MockApi {
     }
   }
 
-  async handle(route: Route) {
+  async handle(route: Route, expectedOrigin = testOrigin) {
     const request = route.request()
     const url = new URL(request.url())
     // Keep screenshots deterministic and offline. Only known static font hosts are exempt.
@@ -149,7 +149,7 @@ export class MockApi {
       await fulfillMapTile(route)
       return
     }
-    if (url.origin !== testOrigin) {
+    if (url.origin !== expectedOrigin) {
       this.unexpected.push(request.method() + ' ' + request.url())
       await route.abort('blockedbyclient')
       return
@@ -305,6 +305,19 @@ export class MockApi {
       }
       this.states.set(trip.id, next)
       await route.fulfill({ json: next })
+      return
+    }
+    if (trip && method === 'POST' && segments[2] === 'plan' && segments.length === 3) {
+      const state = this.states.get(trip.id)!
+      if (state.published) { await route.fulfill({ json: state.published }); return }
+      if (request.postDataJSON().revision !== state.revision) { await route.fulfill({ status: 409, json: { error: 'conflict' } }); return }
+      if (!state.draft || state.problems.length) { await route.fulfill({ status: 422, json: { error: 'plan_incomplete' } }); return }
+      const published: PublishedPlan = { number: 1, plan: state.draft, confirmed_assumptions: state.confirmed_assumptions, publisher_id: trip.owner_id, published_at: '2026-10-20T08:00:00Z' }
+      const revision = state.revision + 1
+      this.states.set(trip.id, { ...state, revision, published })
+      this.trips.set(trip.id, { ...trip, revision })
+      this.shared.set(trip.id, { trip_id: trip.id, revision, plan: state.draft, confirmed_assumptions: state.confirmed_assumptions, editor_id: trip.owner_id, updated_at: published.published_at })
+      await route.fulfill({ json: published })
       return
     }
     if (trip && method === 'PUT' && segments[2] === 'assumptions' && segments.length === 3) {

@@ -81,7 +81,7 @@ const apiErrorMessage = (code: string, status: number) => {
     pow_required: '需要安全校验，请完成校验后重试。',
     pow_invalid: '安全校验已失效，请重新校验后重试。',
     quota_exceeded: '今日 AI 额度已用尽，请在上海时间次日零点后再试；你仍可查看计划。',
-    ai_disabled: 'AI 讨论已暂停，你仍可查看计划和确认建议。',
+    ai_disabled: 'AI 讨论已暂停，你仍可查看计划和行程建议。',
     unauthenticated: '登录已过期，请重新登录。',
     not_found: '没有找到这条出行记录。',
     conflict: '记录刚刚发生了变化，请检查最新内容后再试。',

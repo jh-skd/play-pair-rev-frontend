@@ -39,6 +39,7 @@ import { platform } from './platform/runtime'
 import { saveTextFile } from './platform/save-file'
 import { AdminConsole } from './features/admin/AdminConsole'
 import { SettingsView } from './features/settings/SettingsView'
+import { journeyMapEnabled, readMapIntent, type MapIntent, type MapRequest } from './features/trip/map-intent'
 import { TripTools } from './features/trip/TripTools'
 import { PlanDetail } from './features/trip/PlanDetail'
 import { prefetchTripPlaces } from './features/trip/use-trip-map'
@@ -522,32 +523,6 @@ function App() {
     }
   }
 
-  async function confirmTodos(ids: string[]) {
-    if (!token || !selectedTrip || !planning || selectedTrip.id !== activeId || planningTripId !== activeId || planningBusy) return
-    setBusyPlanningContext(planningContext)
-    setPlanningError('')
-    try {
-      const state = await api.confirmAssumptions(token, selectedTrip.id, { revision: planning.revision, assumption_ids: ids })
-      if (!isCurrentPlanningContext()) return
-      setPlanning(state)
-      setPlanningTripId(selectedTrip.id)
-      setSelectedTrip((trip) => trip?.id === selectedTrip.id ? { ...trip, revision: state.revision } : trip)
-      setTrips((current) => current.map((trip) => trip.id === selectedTrip.id ? { ...trip, revision: state.revision } : trip))
-    } catch (error) {
-      if (!isCurrentPlanningContext()) return
-      if (expireIfUnauthorized(error)) {
-        return
-      } else if (error instanceof ApiError && error.status === 409) {
-        await refreshPlanning()
-        if (!isCurrentPlanningContext()) return
-        setToast(t('规划版本已变化，已刷新确认状态。'))
-      } else setPlanningError(errorText(error))
-      if (!(error instanceof ApiError && error.status === 409)) setPlanningErrorTripId(selectedTrip.id)
-    } finally {
-      setBusyPlanningContext((current) => current === planningContext ? null : current)
-    }
-  }
-
   async function publishPlan() {
     if (!token || !selectedTrip || !planning || selectedTrip.id !== activeId || planningTripId !== activeId || planningBusy || publishing.current) return
     publishing.current = true
@@ -572,7 +547,7 @@ function App() {
       } else if (error instanceof ApiError && error.status === 422) {
         await refreshPlanning()
         if (!isCurrentPlanningContext()) return
-        setPlanningError(t('计划还未达到发布条件。请检查发布前待办和计划信息。'))
+        setPlanningError(t('计划还不能发布。请检查行程信息是否完整。'))
         setPlanningErrorTripId(selectedTrip.id)
       } else {
         setPlanningError(errorText(error))
@@ -821,7 +796,6 @@ function App() {
                   error={routeError}
                   onRefresh={() => void refreshPlanning()}
                   onSend={sendMessage}
-                  onConfirm={(ids) => void confirmTodos(ids)}
                   onPublish={() => void publishPlan()}
                   onToast={setToast}
                   aiDisabled={aiDisabled}
@@ -1141,7 +1115,6 @@ function TripView({
   error,
   onRefresh,
   onSend,
-  onConfirm,
   onPublish,
   onToast,
   solving,
@@ -1167,7 +1140,6 @@ function TripView({
   error: string
   onRefresh: () => void
   onSend: (message: string) => Promise<boolean>
-  onConfirm: (ids: string[]) => void
   onPublish: () => void
   onToast: (message: string) => void
   solving: boolean
@@ -1176,6 +1148,11 @@ function TripView({
 }) {
   const [tabOverride, setTabOverride] = useState<'discussion' | 'plan' | 'negotiation' | null>(null)
   const [negotiationSeed, setNegotiationSeed] = useState<{ tab?: 'assistant' | 'decisions'; instruction?: string; version?: number } | null>(null)
+  const [mapRequest,setMapRequest]=useState<MapRequest|null>(null)
+  const [mapFeedback,setMapFeedback]=useState('')
+  function openMap(intent:MapIntent){
+    if(toolsCollapsed)onToggleTools();setMapRequest(r=>({id:(r?.id??0)+1,intent}));setMapFeedback('Map tools opened. Your itinerary has not been changed.')
+  }
   const negotiationSeedVersion = useRef(0)
   const { message, setMessage, pending, recoveries, unexpectedFailure, submit: submitDraft, recover } = useMessageComposer()
   const composerRef = useRef<HTMLTextAreaElement>(null)
@@ -1197,7 +1174,7 @@ function TripView({
     if (!trip || !planning || planning.messages.length || planning.draft || planning.published || loading || aiDisabled || startedGuidance.current === trip.id) return
     startedGuidance.current = trip.id
     setTabOverride('discussion')
-    void onSend('请根据我的出行想法，带我一步步完善计划。')
+    void onSend('Help me plan this trip one step at a time.')
   }, [trip, planning, loading, aiDisabled, onSend])
   const [inviting, setInviting] = useState(false)
   const [workbenchWidth, setWorkbenchWidth] = useWorkbenchWidth()
@@ -1220,7 +1197,6 @@ function TripView({
     if (!hadDraft.current && draft) setTabOverride('plan')
     hadDraft.current = Boolean(draft)
   }, [draft])
-  const confirmed = new Set(planning?.confirmed_assumptions ?? [])
   const problems = planning?.draft ? planning.problems : []
   const canPublish = Boolean(planning?.draft && problems.length === 0 && !planning.published && !loading)
   const planIsMain = Boolean(draft)
@@ -1229,7 +1205,7 @@ function TripView({
 
   async function submitMessage() {
     setTabOverride('discussion')
-    await submitDraft((text) => onSend(text))
+    await submitDraft(async text=>{const intent=journeyMapEnabled?readMapIntent(text):null;if(intent){openMap(intent);return true}setMapFeedback('');return onSend(text)})
   }
 
   async function sendFromChat(text: string) {
@@ -1365,7 +1341,7 @@ function TripView({
           </div>
         </div>
         {!toolsCollapsed && <WorkbenchResizer width={workbenchWidth} onResize={setWorkbenchWidth} />}
-        {!toolsCollapsed && <TripTools key={trip.id} tripId={trip.id} token={token} draft={shared.plan} published problems={[]} onOpenPlan={openMemberPlan} onSuggestPlace={() => undefined} onUseReference={prefillInspirationReference} />}
+        {!toolsCollapsed && <TripTools mapRequest={mapRequest} key={trip.id} tripId={trip.id} token={token} draft={shared.plan} published problems={[]} onOpenPlan={openMemberPlan} onSuggestPlace={() => undefined} onUseReference={prefillInspirationReference} />}
       </section>
     )
   }
@@ -1396,18 +1372,19 @@ function TripView({
             ) : planning.messages.map((item, index) => (
               <article className={`message ${item.role}`} key={`${trip.id}-${index}`}>
                 {item.role === 'assistant' ? <span className="assistant-avatar" aria-hidden="true"><Sparkles size={17} /></span> : <span className="self-avatar" aria-hidden="true">{selfInitial}</span>}
-                <div className="message-body"><span className="sr-only">{item.role === 'assistant' ? 'Play Pair' : t('你')}</span><p>{item.content}</p>{item.role === 'assistant' && item.question && index === planning.messages.length - 1 && !planning.published && <GuidanceQuestion key={`${trip.id}-${index}`} question={item.question} disabled={loading || aiDisabled} onSend={sendFromChat} />}</div>
+                <div className="message-body"><span className="sr-only">{item.role === 'assistant' ? 'Play Pair' : t('你')}</span><p>{item.content}</p>{journeyMapEnabled&&item.role==='assistant'&&draft?.activities.find(a=>a.location.trim().length>2&&item.content.toLowerCase().includes(a.location.toLowerCase()))&&<button type="button" className="map-command-btn" onClick={()=>{const match=draft.activities.find(a=>a.location.trim().length>2&&item.content.toLowerCase().includes(a.location.toLowerCase()));if(match)openMap({kind:'place',name:match.location})}}>View mentioned stop on map</button>}{item.role === 'assistant' && item.question && index === planning.messages.length - 1 && !planning.published && <GuidanceQuestion key={`${trip.id}-${index}`} question={item.question} disabled={loading || aiDisabled} onSend={sendFromChat} />}</div>
               </article>
             ))}
             {pending !== null && <article className="message user pending" aria-label={t('待确认的消息')}><span className="self-avatar" aria-hidden="true">{selfInitial}</span><div className="message-body"><span className="sr-only">{t('你')}</span><p>{pending}</p><small role="status">{t('发送中…')}</small></div></article>}
             {!loading && !aiDisabled && !planning.published && (planning.messages.length === 0 || planning.messages.at(-1)?.role === 'user') && <button type="button" className="button-secondary" onClick={() => void sendFromChat('请继续根据已有信息引导我完成出行规划。')}>{t('继续 AI 引导')}</button>}
             {loading && !solving && <div className="thinking-row"><TravelThinking message={t(planning.draft ? '正在把你的想法排进行程…' : '正在玩命思考中…')} /></div>}
           </div>
-          {aiDisabled && !planning.published && <p className="proof-progress" role="status">{t("AI 讨论已暂停。你仍可查看计划和确认假设；恢复后可再次发送。")}</p>}
+          {aiDisabled && !planning.published && <p className="proof-progress" role="status">{t("AI 讨论已暂停。你仍可查看计划和行程建议；恢复后可再次发送。")}</p>}
           {solving && <div className="proof-progress" role="status"><span className="loader" />{t("安全校验进行中，页面仍可操作。")}<button type="button" className="quiet-link" onClick={onCancelProof}>{t("取消校验")}</button></div>}
           {planning.published && <div className="published-banner"><CheckCircle2 size={17} /><span>{t('初步方案已发布。接下来，邀请朋友一起完善。')}</span><div className="published-actions"><button type="button" className="banner-link" onClick={() => openPlan()}>{t("查看计划")}</button>{exportButton}</div></div>}
           {!planning.published && (
             <form className="composer" onSubmit={(event) => { event.preventDefault(); void submitMessage() }}>
+              {journeyMapEnabled&&<div className="map-action-bar"><strong>PlayPair Concierge · English</strong><button className="map-command-btn" type="button" onClick={()=>openMap({kind:'open'})}>Open map</button><span>Try “Show day 2 on the map”.</span><p role="status">{mapFeedback}</p></div>}
               <MessageRecovery messages={recoveries} occupied={message.length > 0} unexpectedFailure={unexpectedFailure} onRecover={recover} />
               <div className="composer-tools" role="toolbar" aria-label={t('聊天工具')}>
                 <button type="button" className="composer-tool" aria-label={t('轻松一点')} onClick={() => suggestText('希望安排节奏轻松一些，留出自由活动时间。')}><Compass size={17} /><span>{t('轻松一点')}</span></button>
@@ -1447,11 +1424,10 @@ function TripView({
               <PlanDetail
                 draft={draft}
                 problems={planning.published ? [] : problems}
-                confirmed={confirmed}
+                readerId={userId}
                 readOnly={Boolean(planning.published)}
                 busy={loading}
                 canPublish={canPublish}
-                onConfirm={onConfirm}
                 onPublish={onPublish}
                 token={token}
                 tripId={trip.id}
@@ -1463,7 +1439,7 @@ function TripView({
         {tab === 'negotiation' && <section className="chat-pane negotiation-pane" aria-label={t('协商工作区')}><header className="chat-head"><button type="button" className="back-link" onClick={closePlan}><ArrowLeft size={15} aria-hidden="true" />{t('返回聊天')}</button><div className="chat-head-copy"><strong>{t('协商工作区')}</strong></div><button type="button" className="quiet-link" onClick={openPlan}>{t('查看当前计划')}</button></header><div className="plan-scroll">{negotiation}</div></section>}
       </div>
       {!toolsCollapsed && <WorkbenchResizer width={workbenchWidth} onResize={setWorkbenchWidth} />}
-      {!toolsCollapsed && <TripTools key={trip.id} tripId={trip.id} token={token} draft={draft} published={Boolean(planning.published)} problems={problems} onOpenPlan={() => openPlan()} onSuggestPlace={suggestPlace} onUseReference={prefillInspirationReference} />}
+      {!toolsCollapsed && <TripTools mapRequest={mapRequest} key={trip.id} tripId={trip.id} token={token} draft={draft} published={Boolean(planning.published)} problems={problems} onOpenPlan={() => openPlan()} onSuggestPlace={suggestPlace} onUseReference={prefillInspirationReference} />}
       {inviting && <InviteDialog published={Boolean(planning.published)} invitations={invitations} onOpenPlan={() => { setInviting(false); openPlan() }} onCreate={onCreateInvitation} onRevoke={onRevokeInvitation} onClose={() => setInviting(false)} onToast={onToast} />}
     </section>
   )

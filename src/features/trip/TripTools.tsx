@@ -1,10 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowLeftRight, ArrowRight, Bike, Bus, CarTaxiFront, Clock3, Cloud, CloudRain, CloudSun, Footprints, MapPin, NotebookPen, Play, RefreshCw, Snowflake, Sun, TrainFront, Trash2, Wallet, X } from 'lucide-react'
 import type { GlobalPlace, PlanDraft } from '../../domain'
 import { getStoredLocale, translate as t } from '../../i18n'
 import { api, ApiError } from '../../lib/api'
 import { formatDate, formatMoney } from '../../lib/format'
+import { ConciergeMap, type Pin } from './ConciergeMap'
+import { journeyMapEnabled, type MapRequest } from './map-intent'
+import { JourneyFilmDialog } from './JourneyFilm'
 import { TripMap } from './TripMap'
 import { useTripMapLocations } from './use-trip-map'
 import { createWalkingQuery, type WalkingQueryState } from './map-walking'
@@ -71,7 +74,8 @@ function transportColor(value: string) {
   return '#81a16c'
 }
 
-export function TripTools({ tripId, token, draft, published, problems, onOpenPlan, onSuggestPlace, onUseReference }: {
+export function TripTools({ tripId, token, draft, published, problems, mapRequest, onOpenPlan, onSuggestPlace, onUseReference }: {
+  mapRequest?: MapRequest | null
   tripId: string
   token?: string
   draft: PlanDraft | null
@@ -81,7 +85,11 @@ export function TripTools({ tripId, token, draft, published, problems, onOpenPla
   onSuggestPlace: () => void
   onUseReference: (reference: { title: string; url: string }) => void
 }) {
-  const [panel, setPanel] = useState<Panel>('map')
+  const [choice, choose] = useState<{ panel:Panel; id:number }>({panel:'map',id:0})
+  const sequence = mapRequest?.id ?? 0
+  const panel = choice.id===sequence ? choice.panel : 'map'
+  const setPanel = useCallback((panel: Panel) => choose({ panel, id: sequence }), [sequence])
+  const [placeRequest, focusPlace]=useState<{sequence:number;request:MapRequest}|null>(null)
   const [selected, setSelected] = useState<number | null>(null)
   const [preview, setPreview] = useState(false)
   const [note, setNote] = useState(() => loadTripNote(tripId))
@@ -101,6 +109,11 @@ export function TripTools({ tripId, token, draft, published, problems, onOpenPla
   const tripWeather = weather && tripStart && tripEnd ? weather.days.filter((day) => day.date >= tripStart && day.date <= tripEnd) : []
   const stops = stopsFromDraft(draft)
   const mapLocations = useTripMapLocations(token, draft, tripId)
+  const pins:Pin[] = mapLocations.stops.map(stop=>{
+    const point=stop.points.find(p=>p.place), pos=point?.place?.coordinate
+    return {index:stop.index,name:stop.activity.location,date:stop.date,xy:pos?[pos.longitude,pos.latitude]:null,precision:point?.precision}
+  })
+  const centre=mapLocations.destination?.coordinate
   const pointsByStop = new Map(mapLocations.stops.map((stop) => [stop.index, stop.points]))
   const locatedPoints = useMemo(() => {
     const seen = new Set<string>()
@@ -200,7 +213,7 @@ export function TripTools({ tripId, token, draft, published, problems, onOpenPla
     }
     window.addEventListener('playpair:select-place', handler)
     return () => window.removeEventListener('playpair:select-place', handler)
-  }, [])
+  }, [setPanel])
 
   useEffect(() => {
     if (panel !== 'notes' || !token || !destination) return
@@ -260,7 +273,7 @@ export function TripTools({ tripId, token, draft, published, problems, onOpenPla
     </nav>
     <div className="trip-tools-content" key={panel}>
       {panel === 'map' && <>
-        {token && draft ? <TripMap draft={draft} selected={selected} onSelect={setSelected} stops={mapLocations.stops} status={mapLocations.status} pending={mapLocations.pending} destination={mapLocations.destination} retry={mapLocations.retry} /> : <div className="trip-sketch-map" aria-label={t("行程地点分布示意")}>
+        {journeyMapEnabled ? <ConciergeMap pins={pins} center={centre?[centre.longitude,centre.latitude]:undefined} request={placeRequest?.sequence===sequence?placeRequest.request:mapRequest} onPick={setSelected} /> : token && draft ? <TripMap draft={draft} selected={selected} onSelect={setSelected} stops={mapLocations.stops} status={mapLocations.status} pending={mapLocations.pending} destination={mapLocations.destination} retry={mapLocations.retry} /> : <div className="trip-sketch-map" aria-label={t("行程地点分布示意")}>
           <span className="trip-sketch-grid" />
           {stops.map((stop, index) => <button type="button" key={`${index}-${stop.name}`} className={`trip-sketch-pin ${selected === index ? 'selected' : ''}`} style={{ left: `${stop.x}%`, top: `${stop.y}%` }} onClick={() => setSelected(index)} aria-label={getStoredLocale() === 'en' ? `View place: ${stop.name}` : `查看地点：${stop.name}`}>{index + 1}</button>)}
           {stops.length === 0 && <div className="trip-map-empty"><MapPin size={27} /><strong>{t("从聊天开始规划")}</strong><span>{t("有了地点安排，这里会显示旅程顺序。")}</span></div>}
@@ -288,7 +301,7 @@ export function TripTools({ tripId, token, draft, published, problems, onOpenPla
           return <div className={`trip-place-item${unresolved ? ' is-unresolved' : ''}${allGeneric ? ' is-generic' : ''}`} key={`${index}-${stop.name}`}>
             <span>{String(index + 1).padStart(2, '0')}</span>
             <div>
-              <strong>{stop.name}</strong>
+              {journeyMapEnabled ? <button type="button" className="map-command-btn" onClick={()=>{setSelected(index);setPanel('map');focusPlace({sequence,request:{id:Date.now(),intent:{kind:'place',name:stop.name}}})}}>{stop.name} ↗</button> : <strong>{stop.name}</strong>}
               <small>{stop.date} · {stop.time}</small>
               {transit && <small className="trip-place-endpoints">{points.map((point) => `${point.label}${marker(point)}`).join(' → ')}</small>}
               {compound && <small className="trip-place-endpoints">{points.map((point) => `${point.label}${marker(point)}`).join('、')}</small>}
@@ -323,7 +336,7 @@ export function TripTools({ tripId, token, draft, published, problems, onOpenPla
         {problems.length > 0 && <button className="trip-tools-action" type="button" onClick={onOpenPlan}>{getStoredLocale() === 'en' ? `Review ${problems.length} items to resolve ` : `查看需要处理的 ${problems.length} 项 `}<ArrowRight size={15} /></button>}
       </>}
       {panel === 'itinerary' && <>
-        <button type="button" className="trip-preview-trigger" disabled={stops.length < 2} onClick={() => setPreview(true)}><span><Play size={17} fill="currentColor" /></span><strong>{t('播放行程预览')}<small>{stops.length < 2 ? t('安排至少两个地点后可预览') : getStoredLocale() === 'en' ? `${stops.length} places · Step through each stop` : `${stops.length} 个地点 · 逐站播放`}</small></strong><ArrowRight size={16} /></button>
+        {journeyMapEnabled ? <button type="button" className="trip-preview-trigger" disabled={!stops.length} onClick={() => setPreview(true)}><span><Play size={17} fill="currentColor" /></span><strong>{getStoredLocale() === 'en' ? 'Play map journey' : '播放地图行程'}<small>{getStoredLocale() === 'en' ? (published ? 'Published itinerary · On the street map' : 'Draft rehearsal · On the street map') : (published ? '已发布行程 · 真实地图预览' : '草稿试播 · 真实地图预览')}</small></strong><ArrowRight size={16}/></button> : <button type="button" className="trip-preview-trigger" disabled={stops.length < 2} onClick={() => setPreview(true)}><span><Play size={17} fill="currentColor" /></span><strong>{t('播放行程预览')}<small>{stops.length < 2 ? t('安排至少两个地点后可预览') : getStoredLocale() === 'en' ? `${stops.length} places · Step through each stop` : `${stops.length} 个地点 · 逐站播放`}</small></strong><ArrowRight size={16} /></button>}
         {dates.map((date) => <div className="trip-itinerary-day" key={date}><h3>{date}</h3>{stops.filter((stop) => stop.date === date).map((stop, index) => <div className="trip-itinerary-stop" key={`${index}-${stop.name}`}><span>{stop.time}</span><strong>{stop.name}</strong></div>)}</div>)}
         {stops.length === 0 && <p className="trip-tools-empty">{t("计划中的地点会在这里按天呈现。")}</p>}
       </>}
@@ -365,8 +378,10 @@ export function TripTools({ tripId, token, draft, published, problems, onOpenPla
         </section>
       </div>}
     </div>
-    {draft && <button className="trip-tools-action trip-tools-plan-link" type="button" onClick={onOpenPlan}>{published ? t('查看已发布计划') : t('查看完整计划与假设')} <ArrowRight size={15} /></button>}
-    {preview && stops.length >= 2 && draft && <JourneyPreview title={draft.title} stops={stops} onClose={() => setPreview(false)} />}
+    {draft && <button className="trip-tools-action trip-tools-plan-link" type="button" onClick={onOpenPlan}>{published ? t('查看已发布计划') : t('查看完整计划与建议')} <ArrowRight size={15} /></button>}
+    {preview && draft && (journeyMapEnabled
+      ? <JourneyFilmDialog title={draft.title} rows={mapLocations.stops} timezone={draft.timezone} edition={published ? 'published' : 'draft'} onClose={() => setPreview(false)} />
+      : stops.length >= 2 && <JourneyPreview title={draft.title} stops={stops} onClose={() => setPreview(false)} />)}
   </aside>
 }
 

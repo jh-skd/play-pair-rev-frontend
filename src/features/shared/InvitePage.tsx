@@ -110,7 +110,7 @@ export function InvitePage({
       </div>
       <div ref={previewRef} id="invite-plan-preview" tabIndex={-1} className="plan-page invite-plan">
         <div className="plan-page-head"><div><span className="eyebrow">{t('V1 · 已发布')}</span><h2>{t('计划预览')}</h2><p>{t('预览只读。加入前不会看到发起人的私人讨论。')}</p></div></div>
-        <PlanDetail draft={plan} problems={[]} confirmed={new Set(preview.version.confirmed_assumptions)} readOnly busy={false} canPublish={false} onConfirm={() => undefined} onPublish={() => undefined} tripId={preview.trip_id} />
+        <PlanDetail draft={plan} problems={[]} readOnly busy={false} canPublish={false} onPublish={() => undefined} tripId={preview.trip_id} />
       </div>
     </section>
   )

@@ -3,6 +3,7 @@ export type Locale = 'en' | 'zh-CN'
 const STORAGE_KEY = 'playpair.locale.v1'
 
 const english: Record<string, string> = {
+  '确定': 'Confirm',
   "一起把想法变成行程": "Let\u2019s shape your trip",
   "按你的节奏来，随时可以改，也可以在聊天里直接告诉我。": "Take your time. You can change your mind or answer in chat.",
   "确认这些选择": "Confirm choices",
@@ -39,7 +40,7 @@ const english: Record<string, string> = {
   '一般事项': 'General',
   '集合地点': 'Meeting point',
   '餐饮': 'Meals',
-"AI 讨论已暂停，你仍可查看计划和确认建议。":"AI discussion is paused. You can still review the plan and confirm suggestions.",
+"AI 讨论已暂停，你仍可查看计划和行程建议。":"AI discussion is paused. You can still review your plan and its suggestions.",
 "计划还未达到发布条件。请检查发布前待办和计划信息。":"The plan is not ready. Review required tasks and plan details.",
   "发布前需处理": "Before publishing",
   "出发前提醒": "Before you go",
@@ -503,7 +504,7 @@ const english: Record<string, string> = {
   '计划从点子开始': 'Every plan starts with an idea',
   '告诉我时间、同行的人、预算或担心的事。还没确定的部分，也可以先留空。': 'Share your dates, who is coming, your budget, or any concerns. It is fine to leave details undecided.',
   '正在整理这次出行…': 'Thinking through this trip…',
-  'AI 讨论已暂停。你仍可查看计划和确认假设；恢复后可再次发送。': 'AI discussions are paused. You can still view the plan and confirm assumptions. Try again when AI is available.',
+  'AI 讨论已暂停。你仍可查看计划和行程建议；恢复后可再次发送。': 'AI discussions are paused. You can still review your plan and its suggestions. Try again when AI is available.',
   'V1 已发布，当前计划已锁定为只读。': 'V1 is published. This plan is now read-only.',
   '查看计划': 'View plan',
   '继续讨论这次出行': 'Continue the discussion',
@@ -753,7 +754,17 @@ const english: Record<string, string> = {
   '安排至少两个地点后可预览': 'Add at least two places to preview',
   '计划中的地点会在这里按天呈现。': 'Planned places will appear here by day.',
   '查看已发布计划': 'View published plan',
-  '查看完整计划与假设': 'View full plan and assumptions',
+  '查看完整计划与建议': 'View full plan and suggestions',
+  '行程建议': 'Trip suggestions',
+  '计划还不能发布。请检查行程信息是否完整。': 'The plan is not ready to publish. Check that the itinerary details are complete.',
+  '已读只表示你看过，不代表同意，也不影响发布。': 'Marking these as read doesn’t mean you agree. Unread suggestions won’t block publishing.',
+  '这些建议仅供参考。': 'These suggestions are for reference.',
+  '一键已读': 'Mark all as read',
+  '全部已读': 'All read',
+  '已读': 'Read',
+  '未读': 'Unread',
+  '未确认': 'Not confirmed',
+  '未能保存已读状态，请重试。': 'Couldn’t save your read status. Please try again.',
   '与 AI 一起修改': 'Edit with AI',
   '完整计划': 'Full plan',
   '聊天讨论': 'Chat',
@@ -1160,6 +1171,7 @@ const english: Record<string, string> = {
 const reverseEnglish = new Map(Object.entries(english).map(([source, target]) => [target, source]))
 
 const patterns: Array<[RegExp, (match: RegExpMatchArray, locale: Locale) => string]> = [
+  [/^(\d+) 条未读$/, (m, l) => l === 'en' ? `${m[1]} unread` : `${m[1]} 条未读`],
   [/^V(\d+) · 已发布$/, (m, l) => `V${m[1]} · ${l === 'en' ? 'Published' : '已发布'}`],
   [/^V(\d+) · Published$/, (m, l) => `V${m[1]} · ${l === 'en' ? 'Published' : '已发布'}`],
   [/^第 (\d+) 天$/, (m, l) => l === 'en' ? `Day ${m[1]}` : `第 ${m[1]} 天`],

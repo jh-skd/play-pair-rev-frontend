@@ -28,10 +28,10 @@ export function GuidanceQuestion({ question, disabled, onSend }: {
     setFailed(false)
     try {
       const text = value === '__generate__'
-        ? '请先根据已有信息生成完整计划；还没确定的条件由你暂定，并标注为 AI 假设。'
+        ? 'Please draft the full itinerary now. Label any provisional choices as assumptions.'
         : value === '__recommend__'
-          ? `关于“${question.title}”，我还没想好，请直接按你的推荐生成完整计划，并把暂定的选择标注为 AI 假设。`
-          : `关于“${question.title}”，我的选择是：${value}`
+          ? `For “${question.title}”, please recommend an option and draft the full itinerary. Label provisional choices as assumptions.`
+          : `For “${question.title}”, my choice is: ${value}`
       setFailed(!await onSend(text))
     } catch {
       setFailed(true)
@@ -56,7 +56,7 @@ export function GuidanceQuestion({ question, disabled, onSend }: {
             ? setSelected((current) => current.includes(option.value) ? current.filter((value) => value !== option.value) : [...current, option.value])
             : void answer(option.value)}>{option.label}</button>)}
       </div>
-      {question.kind === 'multiple' && <button type="button" className="button-primary guidance-confirm" disabled={locked || selected.length === 0} onClick={() => void answer(selected.join('；'))}>{t('确认这些选择')}</button>}
+      {question.kind === 'multiple' && <button type="button" className="button-primary guidance-confirm" disabled={locked || selected.length === 0} onClick={() => void answer(selected.join('; '))}>{t('确认这些选择')}</button>}
       <form className="guidance-custom" onSubmit={(event) => { event.preventDefault(); if (custom.trim()) void answer(custom.trim()) }}>
         <label className="sr-only" htmlFor={`${id}-custom`}>{t('填写其他想法')}</label>
         <input id={`${id}-custom`} maxLength={500} value={custom} onChange={(event) => setCustom(event.target.value)} placeholder={t('其他想法，例如只确定月份…')} />
@@ -94,6 +94,6 @@ function DateRange({ onConfirm, disabled }: { onConfirm: (value: string) => void
         onClick={() => setRange(selectDate(start, end, day))}>{Number(day.slice(-2))}</button>)}
     </div>
     <p className="guidance-range" aria-live="polite">{start ? end ? `${start} — ${end} · ${days} ${t('天')} / ${days - 1} ${t('晚')}` : `${start} · ${t('再选一个结束日')}` : t('日期没定也没关系，可以选择下面的推荐。')}</p>
-    <button type="button" className="button-primary" disabled={disabled || !end} onClick={() => onConfirm(`出发日期 ${start}，结束日期 ${end}，共 ${days} 天、${days - 1} 晚。`)}>{t('确认日期')}</button>
+    <button type="button" className="button-primary" disabled={disabled || !end} onClick={() => onConfirm(`Departure: ${start}; return: ${end} (${days} days, ${days-1} nights).`)}>{t('确认日期')}</button>
   </div>
 }
