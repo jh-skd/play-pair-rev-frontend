@@ -166,18 +166,26 @@ export function TripTools({ tripId, token, draft, published, problems, mapReques
     }
   }
 
-  function saveManualPoint(place: GlobalPlace) {
-    if (!manualTarget) return
-    mapLocations.setManualPoint(manualTarget.index, manualTarget.pointKey, place)
-    setManualTarget(null)
-    setManualResults([])
+  async function saveManualPoint(place: GlobalPlace) {
+    if (!manualTarget || manualBusy) return
+    setManualBusy(true)
+    setManualError('')
+    try {
+      await mapLocations.setManualPoint(manualTarget.index, manualTarget.pointKey, place)
+      setManualTarget(null)
+      setManualResults([])
+    } catch {
+      setManualError(t('地点未保存，请稍后重试。'))
+    } finally {
+      setManualBusy(false)
+    }
   }
 
   function saveManualCoordinate() {
     if (!manualTarget) return
     const latitude = Number(manualLat)
     const longitude = Number(manualLng)
-    if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+    if (!manualLat.trim() || !manualLng.trim() || !Number.isFinite(latitude) || !Number.isFinite(longitude) || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
       setManualError(t('请输入有效的纬度和经度。'))
       return
     }
@@ -279,8 +287,9 @@ export function TripTools({ tripId, token, draft, published, problems, mapReques
           {stops.length === 0 && <div className="trip-map-empty"><MapPin size={27} /><strong>{t("从聊天开始规划")}</strong><span>{t("有了地点安排，这里会显示旅程顺序。")}</span></div>}
           <span className="trip-map-credit">{t("示意排布 · 非真实地理位置")}</span>
         </div>}
+        {journeyMapEnabled && draft && stops.length > 0 && <button type="button" className="trip-tools-action" onClick={() => setPreview(true)}><MapPin size={16} />{t('在地图上全览行程')}<ArrowRight size={15} /></button>}
         {token && draft && locatedPoints.length > 0 && <WalkingSection token={token} points={locatedPoints} />}
-        {selected !== null && stops[selected] && <div className="trip-selected-place"><strong>{stops[selected].name}</strong><span>{stops[selected].date} · {stops[selected].time}–{stops[selected].endTime}</span><p>{stops[selected].description}</p><button type="button" className="trip-selected-link" onClick={onOpenPlan}>{t('查看完整行程')}</button></div>}
+        {selected !== null && stops[selected] && <div className="trip-selected-place"><strong>{stops[selected].name}</strong><span>{stops[selected].date} · {stops[selected].time}–{stops[selected].endTime}</span><p>{stops[selected].description}</p><button type="button" className="trip-selected-link" onClick={journeyMapEnabled ? () => setPreview(true) : onOpenPlan}>{t('查看完整行程')}</button></div>}
         {!published && <button className="trip-tools-action" type="button" onClick={onSuggestPlace}>{t("向 AI 提议一个地点 ")}<ArrowRight size={15} /></button>}
       </>}
       {panel === 'places' && <>
@@ -291,6 +300,7 @@ export function TripTools({ tripId, token, draft, published, problems, mapReques
           const locatedPoints = points.filter((point) => point.place)
           const settled = mapLocations.status !== 'loading' && mapLocations.pending === 0
           const unresolved = settled && !allGeneric && unresolvedPoints.length > 0
+          const unpinned = points.filter(point => !point.place || !['exact', 'entrance'].includes(point.precision))
           const transit = points.length > 1 && points.every((point) => point.kind === 'transit')
           const compound = points.length > 1 && !transit
           const marker = (point: (typeof points)[number]) => !point.place
@@ -312,21 +322,21 @@ export function TripTools({ tripId, token, draft, published, problems, mapReques
               {!transit && !compound && !allGeneric && locatedPoints[0]?.confirmed && <small className="trip-place-state">{t('已手动确认')}</small>}
               {unresolved && <small className="trip-place-state">{compound ? t('部分位置待确认') : t('位置待确认')}</small>}
             </div>
-            {unresolved && <div className="trip-place-actions">
-              <button type="button" className="trip-place-retry" aria-label={`${t('重试定位')} · ${stop.name}`} onClick={() => void mapLocations.retryStop(index)}><RefreshCw size={12} />{t('重试定位')}</button>
-              <button type="button" className="trip-place-retry" onClick={() => openManualPoint(index, unresolvedPoints[0].key, unresolvedPoints[0].label)}><MapPin size={12} />{t('手动选点')}</button>
+            {settled && unpinned.length > 0 && <div className="trip-place-actions">
+              {unresolved && <button disabled={manualBusy} type="button" className="trip-place-retry" aria-label={`${t('重试定位')} · ${stop.name}`} onClick={() => void mapLocations.retryStop(index)}><RefreshCw size={12} />{t('重试定位')}</button>}
+              {unpinned.map(point => <button type="button" disabled={manualBusy} key={point.key} className="trip-place-retry" aria-label={`${t('手动选点')} · ${point.label}`} onClick={() => openManualPoint(index, point.key, point.label)}><MapPin size={12} />{t('手动选点')}{unpinned.length > 1 && ` · ${point.label}`}</button>)}
             </div>}
             {manualTarget?.index === index && <div className="trip-place-manual">
               <label>{t('搜索地点')}<input maxLength={120} value={manualQuery} onChange={(event) => { setManualQuery(event.target.value); setManualError('') }} /></label>
               <button type="button" className="button-secondary" disabled={manualBusy || !manualQuery.trim()} onClick={() => void searchManualPoint()}>{manualBusy ? t('搜索中…') : t('搜索')}</button>
-              {manualResults.map((place) => <button type="button" className="trip-place-result" key={place.id} onClick={() => saveManualPoint(place)}><strong>{place.name}</strong><small>{place.address} · {place.source}</small></button>)}
+              {manualResults.map((place) => <button type="button" className="trip-place-result" key={place.id} disabled={manualBusy} onClick={() => void saveManualPoint(place)}><strong>{place.name}</strong><small>{place.address} · {place.source}</small></button>)}
               <div className="trip-place-coordinates">
                 <label>{t('纬度')}<input inputMode="decimal" value={manualLat} onChange={(event) => { setManualLat(event.target.value); setManualError('') }} placeholder="43.0552" /></label>
                 <label>{t('经度')}<input inputMode="decimal" value={manualLng} onChange={(event) => { setManualLng(event.target.value); setManualError('') }} placeholder="141.3197" /></label>
               </div>
               <div className="negotiation-actions">
-                <button type="button" className="button-primary" onClick={saveManualCoordinate}>{t('使用坐标')}</button>
-                <button type="button" className="quiet-link" onClick={() => setManualTarget(null)}>{t('取消')}</button>
+                <button type="button" className="button-primary" disabled={manualBusy} onClick={saveManualCoordinate}>{t('使用坐标')}</button>
+                <button type="button" className="quiet-link" disabled={manualBusy} onClick={() => setManualTarget(null)}>{t('取消')}</button>
               </div>
               {manualError && <p className="form-error" role="alert">{manualError}</p>}
             </div>}
@@ -354,14 +364,14 @@ export function TripTools({ tripId, token, draft, published, problems, mapReques
           {!weatherBusy && weatherError && <div className="trip-weather-error"><p className="trip-board-hint">{weatherError}</p><button type="button" onClick={() => setWeatherAttempt((value) => value + 1)}>{t('重试天气')}</button></div>}
           {!weatherBusy && weather && (!tripStart || !tripEnd) && <p className="trip-board-hint">{t('确定行程日期后显示对应的出行天气。')}</p>}
           {!weatherBusy && weather && tripStart && tripEnd && tripWeather.length > 0 && <>
-            <ul className="trip-weather-list">{tripWeather.map((day) => <li key={day.date}><span title={day.date}>{formatDate(day.date)}</span>{weatherIcon(day.text_day)}<b>{day.temp_min}° / {day.temp_max}°</b><small>{day.text_day}{day.precip_mm > 0 ? ` · ${day.precip_mm}mm` : ''} · {day.probability_known ? `${day.precipitation_probability}%` : t('降水概率暂不可用')}</small></li>)}</ul>
+            <ul className="trip-weather-list">{tripWeather.map((day) => <li key={day.date}><span title={day.date}>{formatDate(day.date)}</span>{weatherIcon(day.text_day)}<b>{day.temp_min}° / {day.temp_max}°C</b><small>{t(day.text_day)}{day.precip_mm > 0 ? ` · ${Number(day.precip_mm.toFixed(1))} mm` : ''} · {day.probability_known ? `${day.precipitation_probability}%` : t('降水概率暂不可用')}</small></li>)}</ul>
             <p className="trip-weather-source">{t('地点查询')} <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> · {t('天气预报')} <a href="https://www.met.no/" target="_blank" rel="noreferrer">MET Norway</a> · {t('降水概率')} <a href="https://wttr.in/" target="_blank" rel="noreferrer">wttr.in</a>（{t('前三天')}）</p>
           </>}
           {!weatherBusy && weather && tripStart && tripEnd && tripWeather.length === 0 && <>
             {historyBusy && <p className="trip-board-hint">{t('正在获取历史同期气候参考…')}</p>}
             {!historyBusy && historyWeather && historyWeather.days.length > 0 && <>
               <p className="trip-weather-reference">{t('历史气候参考')}</p>
-              <ul className="trip-weather-list">{historyWeather.days.map((day) => <li key={day.date}><span title={day.date}>{formatDate(day.date)}</span>{weatherIcon(day.text_day)}<b>{day.temp_min}° / {day.temp_max}°</b><small>{day.text_day}{day.precip_mm > 0 ? ` · ${day.precip_mm}mm` : ''}</small></li>)}</ul>
+              <ul className="trip-weather-list">{historyWeather.days.map((day) => <li key={day.date}><span title={day.date}>{formatDate(day.date)}</span>{weatherIcon(day.text_day)}<b>{day.temp_min}° / {day.temp_max}°C</b><small>{t(day.text_day)}{day.precip_mm > 0 ? ` · ${Number(day.precip_mm.toFixed(1))} mm` : ''}</small></li>)}</ul>
               <p className="trip-weather-source">{t('历史数据')} <a href="https://open-meteo.com/en/docs/historical-weather-api" target="_blank" rel="noreferrer">Open-Meteo Archive</a></p>
             </>}
           </>}

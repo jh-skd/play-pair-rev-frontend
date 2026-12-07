@@ -3,6 +3,7 @@ import type { GlobalPlace, PlanActivity, PlanDraft, TripPlace } from '../../doma
 import { api, ApiError } from '../../lib/api'
 import { dateKeyInTimezone } from '../../lib/format'
 import { isStationName } from './map-locations'
+import { bindTripPlaces, exactAmapHit, exactSearchName, geocodingInput } from './trip-place-bindings'
 import {
   mapSubjects, placeFromTripPlace, precisionOf, type MapPointKind, type MapPrecision, type MapSubject,
 } from './trip-map-index'
@@ -47,7 +48,7 @@ function readFailures(): Record<string, number> {
 }
 
 function failureKey(tripId: string, subject: MapSubject) {
-  return `${tripId}:${subject.key}:${subject.fingerprint}`
+  return `${tripId}:${subject.key}:${geocodingInput(subject).fingerprint}`
 }
 
 function knownFailure(key: string) {
@@ -79,12 +80,9 @@ function clearFailure(key: string) {
 
 function pointBody(subject: MapSubject, force = false) {
   return {
-    label: subject.label,
+    ...geocodingInput(subject),
     kind: subject.kind,
-    city: subject.city,
     country: subject.country,
-    fingerprint: subject.fingerprint,
-    destinations: subject.destinations,
     force,
   }
 }
@@ -96,18 +94,30 @@ function resolveSubject(token: string, tripId: string, subject: MapSubject, forc
   const key = `${tripId}:${subject.key}:${subject.fingerprint}:${force ? 'f' : 'n'}`
   const existing = resolveInflight.get(key)
   if (existing) return existing
-  const request = api.resolveTripPlace(token, tripId, subject.key, pointBody(subject, force))
-    .then((place) => {
-      clearFailure(failKey)
-      return place
-    })
-    .catch((error) => {
-      // A dependency failure must leave the stop retryable rather than pinning
-      // an empty result. Cache it briefly so a refresh does not wait for the
-      // same outage again; manual retry bypasses this.
-      if (error instanceof ApiError && (error.status === 0 || error.status === 408 || error.status >= 500)) recordFailure(failKey)
-      return null
-    })
+  const request = (async () => {
+    let saved: TripPlace | null = null
+    let unavailable = false
+    try {
+      saved = await api.resolveTripPlace(token, tripId, subject.key, pointBody(subject, force))
+      if (saved.coordinate && bindTripPlaces([subject], { [subject.key]: saved })[subject.key]) {
+        clearFailure(failKey)
+        return saved
+      }
+    } catch (error) {
+      unavailable = error instanceof ApiError && (error.status === 0 || error.status === 408 || error.status >= 500)
+      if (!unavailable) return null // Never retry an auth or quota denial through a different endpoint.
+    }
+    const name = exactSearchName(subject)
+    if (name) {
+      try {
+        const result = await api.searchPlaces(token, name, '440100')
+        const verified = exactAmapHit(subject, result.places)
+        if (verified) { clearFailure(failKey); return verified }
+      } catch { /* Keep failed or ambiguous hits retryable. */ }
+    }
+    if (unavailable) recordFailure(failKey)
+    return saved
+  })()
     .finally(() => { resolveInflight.delete(key) })
   resolveInflight.set(key, request)
   return request
@@ -141,6 +151,7 @@ async function resolveMissing(
   active: () => boolean,
 ) {
   const queue = subjects.filter((subject) => subject.kind !== 'generic' && !known[subject.key])
+    .sort((a, b) => Number(!!exactSearchName(b)) - Number(!!exactSearchName(a)))
   let cursor = 0
   async function worker() {
     while (cursor < queue.length && active()) {
@@ -165,7 +176,7 @@ export async function prefetchTripPlaces(token: string | undefined, tripId: stri
   } catch {
     known = indexes.get(tripId) ?? {}
   }
-  await resolveMissing(token, tripId, subjects, known, (place) => {
+  await resolveMissing(token, tripId, subjects, bindTripPlaces(subjects, known), (place) => {
     indexes.set(tripId, { ...(indexes.get(tripId) ?? {}), [place.subject_key]: place })
   }, () => undefined, () => true)
 }
@@ -216,11 +227,12 @@ export function useTripMapLocations(token: string | undefined, draft: PlanDraft 
         setIndex(known)
         setStatus('failed')
       }
-      const missing = subjects.filter((subject) => subject.kind !== 'generic' && !known[subject.key])
+      const bound = bindTripPlaces(subjects, known)
+      const missing = subjects.filter((subject) => subject.kind !== 'generic' && !bound[subject.key])
       setPending(missing.length)
       if (!missing.length) return
       let remaining = missing.length
-      await resolveMissing(token!, tripId!, subjects, known, (place) => {
+      await resolveMissing(token!, tripId!, subjects, bound, (place) => {
         if (stop()) return
         setIndex((current) => {
           const merged = { ...current, [place.subject_key]: place }
@@ -239,6 +251,7 @@ export function useTripMapLocations(token: string | undefined, draft: PlanDraft 
   }, [attempt, signature, token, tripId])
 
   const stops = useMemo(() => {
+    const bound = bindTripPlaces(subjects, index)
     const byActivity = new Map<number, MapSubject[]>()
     for (const subject of subjects) {
       const list = byActivity.get(subject.activityIndex) ?? []
@@ -249,7 +262,7 @@ export function useTripMapLocations(token: string | undefined, draft: PlanDraft 
       const points = (byActivity.get(activityIndex) ?? [])
         .sort((left, right) => left.pointIndex - right.pointIndex)
         .map((subject): MapPoint => {
-          const saved = index[subject.key]
+          const saved = bound[subject.key]
           return {
             key: subject.key,
             label: subject.label,
@@ -283,7 +296,7 @@ export function useTripMapLocations(token: string | undefined, draft: PlanDraft 
 
   async function retryStop(activityIndex: number) {
     if (!token || !tripId) return
-    const targets = subjects.filter((subject) => subject.activityIndex === activityIndex && subject.kind !== 'generic')
+    const targets = subjects.filter((subject) => subject.activityIndex === activityIndex && subject.kind !== 'generic' && !index[subject.key]?.confirmed)
     if (!targets.length) return
     setPending((value) => value + targets.length)
     for (const subject of targets) {
@@ -300,35 +313,22 @@ export function useTripMapLocations(token: string | undefined, draft: PlanDraft 
     }
   }
 
-  function setManualPoint(activityIndex: number, pointKey: string, place: GlobalPlace) {
-    if (!token || !tripId) return
-    const subject = subjects.find((item) => item.key === pointKey && item.activityIndex === activityIndex)
-    if (!subject) return
-    const resolvedAt = new Date().toISOString()
-    const optimistic: TripPlace = {
-      subject_key: subject.key, label: subject.label, kind: subject.kind, place_id: place.id,
-      name: place.name, address: place.address, source: place.source, country_code: place.country_code,
-      coordinate: place.coordinate, precision: 'exact', confirmed: true, resolved_at: resolvedAt,
-    }
-    setIndex((current) => {
-      const merged = { ...current, [subject.key]: optimistic }
-      indexes.set(tripId, merged)
-      return merged
-    })
-    void api.resolveTripPlace(token, tripId, subject.key, {
+  async function setManualPoint(activityIndex: number, pointKey: string, place: GlobalPlace) {
+    const subject = subjects.find(item => item.key === pointKey && item.activityIndex === activityIndex)
+    if (!token || !tripId || !subject) throw new Error('Cannot save this trip point')
+    const saved = await api.resolveTripPlace(token, tripId, subject.key, {
       ...pointBody(subject, true),
       manual: {
         id: place.id, name: place.name, address: place.address, source: place.source,
         country_code: place.country_code, coordinate: place.coordinate,
       },
-    }).then((saved) => {
-      if (!mounted.current) return
-      setIndex((current) => {
-        const merged = { ...current, [saved.subject_key]: saved }
-        indexes.set(tripId, merged)
-        return merged
-      })
-    }).catch(() => { /* The optimistic pin stays usable for this session. */ })
+    })
+    if (!mounted.current) return
+    setIndex(current => {
+      const merged = { ...current, [saved.subject_key]: saved }
+      indexes.set(tripId, merged)
+      return merged
+    })
   }
 
   return {

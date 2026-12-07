@@ -1,3 +1,4 @@
+import { guangzhouVenue } from './trip-place-names'
 import type { PlanDraft, TripPlace } from '../../domain'
 import {
   cityForLocation, cleanLocationName, countryForPlan, isGenericMapPart, locationParts, pickCityContext, transitSegments,
@@ -57,7 +58,9 @@ function activityLabels(location: string, destinations: string[], cityContext: s
   if (parts.length > 1) {
     const head = parts[0]
     const matched = destinations.find((destination) => cleanLocationName(destination) === head)
-    if (matched) {
+    const venue = guangzhouVenue(head, destinations)
+    const repeatedAlias = venue && parts.slice(1).some(part => guangzhouVenue(part, destinations)?.name === venue.name)
+    if (matched && (!venue || repeatedAlias)) {
       compoundCity = head
       parts.shift()
     }
@@ -66,7 +69,7 @@ function activityLabels(location: string, destinations: string[], cityContext: s
   const labels = (kept.length ? kept : [cleanLocationName(location)]).slice(0, 4)
   return labels.filter(Boolean).map((label) => ({
     label,
-    kind: isGenericMapPart(label) ? 'generic' : 'place',
+    kind: isGenericMapPart(label) || /^(?:near the hotel|(?:tea(?:house)?|breakfast|lunch|dinner) near the hotel|hotel (?:breakfast|rest)|local [\p{L} -]+ eatery|[\p{L} -]+ heritage teahouse|or remaining .+ lanes)$/iu.test(label) ? 'generic' : 'place',
     city: cityForLocation(label, destinations, compoundCity || cityContext),
   }))
 }

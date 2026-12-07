@@ -12,6 +12,12 @@ const draft = (locations: string[], destinations = ['郴州']): PlanDraft => ({
 } as unknown as PlanDraft)
 
 describe('trip map subjects', () => {
+  it('keeps a named island at the start of a compound row but does not double count a bilingual museum', () => {
+    const s = mapSubjects(draft(['Shamian Island, Canton Customs, Yanjiang West Road', 'Chen Clan Academy (Guangdong Folk Art Museum)', 'Near the hotel'], ['Guangzhou', 'Shamian Island', 'Chen Clan Academy']))
+    expect(s.filter(p => p.activityIndex === 0).map(p => p.label)).toEqual(['Shamian Island','Canton Customs','Yanjiang West Road'])
+    expect(s.filter(p => p.activityIndex === 1)).toHaveLength(1)
+    expect(s.at(-1)?.kind).toBe('generic')
+  })
   it('splits each transit row into independent endpoints', () => {
     const subjects = mapSubjects(draft(['佛山站 → 郴州西站']))
     expect(subjects.map((subject) => [subject.label, subject.kind])).toEqual([
