@@ -139,6 +139,30 @@ test('clicking an itinerary place links it to the map selection', async ({ page 
   await expect(tools.locator('.trip-map-marker')).toHaveCount(2, { timeout: 15_000 })
 })
 
+test('a failed Guangzhou lookup uses a city-scoped POI without presenting it as manually confirmed', async ({ page, mockApi }) => {
+  const plan = makeDraft('广州')
+  plan.activities = [{ ...plan.activities[0], location: 'Shamian Island' }]
+  mockApi.states.set(tripA.id, makePlanning(tripA, { draft: plan, problems: [] }))
+  mockApi.placeResolver = () => null
+  const searches: [string | null, string | null][] = []
+  mockApi.on('GET', '/places', async (route) => {
+    const params = new URL(route.request().url()).searchParams
+    searches.push([params.get('query'), params.get('city')])
+    await route.fulfill({ json: { places: [{ id: 'island-fixture', name: '沙面岛', address: '广州市荔湾区',
+      source: 'amap', coordinate: { longitude: 113.24, latitude: 23.11 } }] } })
+  })
+  await page.goto('/trips/' + tripA.id)
+  const tools = page.getByRole('complementary', { name: '出行规划工具' })
+  await expect(tools.locator('.trip-map-marker')).toHaveCount(1)
+  expect(searches).toEqual([['沙面岛', '440100']])
+  await tools.getByRole('button', { name: '地点总览', exact: true }).click()
+  const item = tools.locator('.trip-place-item').filter({ hasText: 'Shamian Island' })
+  await expect(item).toBeVisible()
+  await expect(item.getByText('已手动确认', { exact: true })).toHaveCount(0)
+  await expect(item.getByRole('button', { name: /手动选点/ })).toHaveCount(0)
+  expect(mockApi.calls.filter(call => call.method === 'PUT' && call.path.includes('/places/'))).toHaveLength(1)
+})
+
 test('manual place selection rejects blank coordinates and keeps input for a failed save and retry', async ({ page, mockApi }) => {
   const plan = makeDraft('广州')
   plan.activities = [{ ...plan.activities[0], location: 'Near the hotel' }]

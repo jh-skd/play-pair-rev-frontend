@@ -174,6 +174,11 @@ export class MockApi {
       await route.fulfill({ json: testUser })
       return
     }
+    if (method === 'GET' && path === '/places' && url.searchParams.get('city') === '440100' && url.searchParams.get('query')?.trim()) {
+      // Unseeded Guangzhou POI searches have no verified match. Tests can supply an explicit provider response via on().
+      await route.fulfill({ json: { places: [] } })
+      return
+    }
     if (method === 'GET' && path === '/places/global') {
       const query = new URL(request.url()).searchParams.get('query') ?? ''
       const city = new URL(request.url()).searchParams.get('city') ?? ''
