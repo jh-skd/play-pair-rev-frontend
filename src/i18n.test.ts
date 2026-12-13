@@ -51,3 +51,16 @@ describe('M2 collaboration messages', () => {
     expect(translate('通过行程邀请加入')).toBe('Join with a trip invite')
   })
 })
+
+describe('trip tools, map and cover messages', () => {
+  it('translates walking distance and place precision messages', () => {
+    expect(translate('先定位至少两个地点，再查询步行路线。')).toBe('Pin at least two places before checking a walking route.')
+    expect(translate('步行路线服务尚未配置。')).toBe('Walking route service is not configured.')
+    expect(translate('正在补查 1 个地点…')).toBe('Looking up 1 remaining place…')
+    expect(translate('正在补查 3 个地点…')).toBe('Looking up 3 remaining places…')
+    expect(translate('Looking up 3 remaining places…', 'en')).toBe('Looking up 3 remaining places…')
+    expect(translate('正在补查 3 个地点…', 'zh-CN')).toBe('正在补查 3 个地点…')
+    expect(translate('本人拍摄')).toBe('Taken by me')
+    expect(translate('缺少计划标题')).toBe('Plan title is required')
+  })
+})

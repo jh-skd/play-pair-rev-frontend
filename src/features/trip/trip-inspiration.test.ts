@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { PlanDraft } from '../../domain'
 import {
   inspirationBrand, inspirationPlatform, loadSavedInspiration, planSourceCards, saveSavedInspiration,
-  searchIdeas, tripPlaces, tripSeason, type SavedInspiration,
+  searchIdeas, seasonLabel, tripPlaces, tripSeason, type SavedInspiration,
 } from './trip-inspiration'
 
 function plan(overrides: Partial<PlanDraft> = {}): PlanDraft {
@@ -52,8 +52,22 @@ describe('trip inspiration context', () => {
     })
   })
 
-  it('builds searches from destination, season and stops, without leaking another trip', () => {
-    const hokkaido = searchIdeas(plan()).map((idea) => idea.label)
+  it('localizes season labels in both English and Chinese', () => {
+    expect(seasonLabel('winter')).toBe('Winter')
+    expect(seasonLabel('spring', 'en')).toBe('Spring')
+    expect(seasonLabel('winter', 'zh-CN')).toBe('冬季')
+    expect(seasonLabel('unknown')).toBe('')
+  })
+
+  it('builds searches from destination, season and stops in both locales, without leaking another trip', () => {
+    const hokkaidoEn = searchIdeas(plan()).map((idea) => idea.label)
+    expect(hokkaidoEn).toContain('北海道 winter things to do')
+    expect(hokkaidoEn).toContain('札幌 winter things to do')
+    expect(hokkaidoEn).toContain('北海道 travel guide')
+    expect(hokkaidoEn).toContain('小樽 half-day route')
+    expect(hokkaidoEn).toContain('登别温泉 half-day route')
+
+    const hokkaido = searchIdeas(plan(), 'zh-CN').map((idea) => idea.label)
     expect(hokkaido).toContain('北海道 冬季玩法')
     expect(hokkaido).toContain('札幌 冬季玩法')
     expect(hokkaido).toContain('北海道 攻略')
@@ -63,28 +77,43 @@ describe('trip inspiration context', () => {
     const guangzhou = searchIdeas(plan({
       start_date: '2027-04-02', end_date: '2027-04-04', destinations: ['广州'],
       activities: [{ start: '2027-04-02T09:00:00+08:00', end: '2027-04-02T11:00:00+08:00', location: '广州塔', description: '', transport: '地铁' }],
-    })).map((idea) => idea.label)
+    }), 'zh-CN').map((idea) => idea.label)
     expect(guangzhou).toContain('广州 春季玩法')
     expect(guangzhou.join(' ')).not.toContain('北海道')
     expect(guangzhou.join(' ')).not.toContain('小樽')
+
+    const guangzhouEn = searchIdeas(plan({
+      start_date: '2027-04-02', end_date: '2027-04-04', destinations: ['Guangzhou'],
+      activities: [{ start: '2027-04-02T09:00:00+08:00', end: '2027-04-02T11:00:00+08:00', location: 'Canton Tower', description: '', transport: 'Metro' }],
+    }), 'en').map((idea) => idea.label)
+    expect(guangzhouEn).toContain('Guangzhou spring things to do')
+    expect(guangzhouEn).toContain('Guangzhou travel guide')
+    expect(guangzhouEn).toContain('Canton Tower half-day route')
   })
 
-  it('labels known platforms and falls back to the hostname', () => {
-    expect(inspirationPlatform('https://www.xiaohongshu.com/explore/abc')).toBe('小红书')
+  it('labels known platforms in both locales and falls back to the hostname', () => {
+    expect(inspirationPlatform('https://www.xiaohongshu.com/explore/abc')).toBe('Xiaohongshu')
+    expect(inspirationPlatform('https://www.xiaohongshu.com/explore/abc', 'zh-CN')).toBe('小红书')
     expect(inspirationPlatform('https://in.trip.com/moments/detail/1')).toBe('Trip.com')
     expect(inspirationPlatform('https://www.snowfes.com/sites/odori/')).toBe('snowfes.com')
     expect(inspirationPlatform('not a url')).toBe('')
   })
 
-  it('builds a branded source cover when the post has no image', () => {
+  it('builds a branded source cover in both locales when the post has no image', () => {
     expect(inspirationBrand('https://www.xiaohongshu.com/explore/abc')).toMatchObject({
+      key: 'xiaohongshu', label: 'Xiaohongshu', background: '#ff2442', foreground: '#fff7f5',
+    })
+    expect(inspirationBrand('https://www.xiaohongshu.com/explore/abc', 'zh-CN')).toMatchObject({
       key: 'xiaohongshu', label: '小红书', background: '#ff2442', foreground: '#fff7f5',
     })
-    expect(inspirationBrand('https://www.dianping.com/shop/1')).toMatchObject({ key: 'dianping', label: '大众点评' })
+    expect(inspirationBrand('https://www.dianping.com/shop/1')).toMatchObject({ key: 'dianping', label: 'Dianping' })
+    expect(inspirationBrand('https://www.dianping.com/shop/1', 'zh-CN')).toMatchObject({ key: 'dianping', label: '大众点评' })
     const unknown = inspirationBrand('https://luggagent.com/zh-CN/travel-guide/1')
-    expect(unknown).toMatchObject({ key: 'web', label: '网页攻略', site: 'luggagent.com' })
+    expect(unknown).toMatchObject({ key: 'web', label: 'Web guide', site: 'luggagent.com' })
+    expect(inspirationBrand('https://luggagent.com/zh-CN/travel-guide/1', 'zh-CN')).toMatchObject({ key: 'web', label: '网页攻略', site: 'luggagent.com' })
     expect(inspirationBrand('https://luggagent.com/other').background).toBe(unknown.background)
-    expect(inspirationBrand('not a url')).toMatchObject({ key: 'web', label: '网页攻略', site: '网页攻略' })
+    expect(inspirationBrand('not a url')).toMatchObject({ key: 'web', label: 'Web guide', site: 'Web guide' })
+    expect(inspirationBrand('not a url', 'zh-CN')).toMatchObject({ key: 'web', label: '网页攻略', site: '网页攻略' })
   })
 })
 

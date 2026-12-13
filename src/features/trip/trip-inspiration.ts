@@ -1,4 +1,5 @@
 import type { PlanDraft } from '../../domain'
+import { getStoredLocale, translate, type Locale } from '../../i18n'
 
 const STORAGE_KEY = 'playpair.trip-inspiration.v1'
 
@@ -29,6 +30,11 @@ export const seasonLabels: Record<Season, string> = {
   summer: '夏季',
   autumn: '秋季',
   unknown: '',
+}
+
+export function seasonLabel(season: Season, locale: Locale = getStoredLocale()): string {
+  const key = seasonLabels[season]
+  return key ? translate(key, locale) : ''
 }
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem'>
@@ -74,10 +80,10 @@ const platformRules: Array<[RegExp, string]> = [
 ]
 
 /** The label users see beside a card; unknown sites fall back to their hostname. */
-export function inspirationPlatform(value: string): string {
+export function inspirationPlatform(value: string, locale: Locale = getStoredLocale()): string {
   try {
     const host = new URL(value.trim()).hostname.replace(/^www\./, '').toLowerCase()
-    for (const [pattern, label] of platformRules) if (pattern.test(host)) return label
+    for (const [pattern, label] of platformRules) if (pattern.test(host)) return translate(label, locale)
     return host
   } catch {
     return ''
@@ -119,14 +125,15 @@ function hostFor(value: string) {
 }
 
 /** Source identity for a generated cover when the post has no usable image. */
-export function inspirationBrand(value: string): SourceBrand {
+export function inspirationBrand(value: string, locale: Locale = getStoredLocale()): SourceBrand {
   const host = hostFor(value)
   for (const [pattern, brand] of brandRules) {
-    if (pattern.test(host)) return { ...brand, site: host }
+    if (pattern.test(host)) return { ...brand, label: translate(brand.label, locale), site: host }
   }
   const weight = [...host].reduce((sum, char) => sum + char.charCodeAt(0), 0)
+  const fallback = translate('网页攻略', locale)
   return {
-    key: 'web', label: '网页攻略', site: host || '网页攻略',
+    key: 'web', label: fallback, site: host || fallback,
     background: webPalette[weight % webPalette.length], foreground: '#fffdf8',
   }
 }
@@ -160,17 +167,30 @@ function xiaohongshuSearch(query: string) {
 }
 
 /** Context-matched searches; they open the platform's own results page, not copied content. */
-export function searchIdeas(draft: PlanDraft | null): SearchIdea[] {
+export function searchIdeas(draft: PlanDraft | null, locale: Locale = getStoredLocale()): SearchIdea[] {
   const { destinations, stops } = tripPlaces(draft)
-  const seasonLabel = seasonLabels[tripSeason(draft?.start_date ?? '')]
+  const season = tripSeason(draft?.start_date ?? '')
+  const zhSeason = seasonLabels[season]
   const ideas: SearchIdea[] = []
   const add = (label: string, url: string) => {
     if (ideas.some((idea) => idea.url === url)) return
     ideas.push({ id: url, label, url })
   }
-  for (const place of destinations.slice(0, 2)) add(seasonLabel ? `${place} ${seasonLabel}玩法` : `${place} 玩法`, xiaohongshuSearch(`${place} ${seasonLabel}玩法`))
-  if (destinations[0]) add(`${destinations[0]} 攻略`, xiaohongshuSearch(`${destinations[0]} 攻略`))
-  for (const stop of stops) add(`${stop} 半日路线`, xiaohongshuSearch(`${stop} 半日路线`))
+  if (locale === 'zh-CN') {
+    for (const place of destinations.slice(0, 2)) add(zhSeason ? `${place} ${zhSeason}玩法` : `${place} 玩法`, xiaohongshuSearch(`${place} ${zhSeason}玩法`))
+    if (destinations[0]) add(`${destinations[0]} 攻略`, xiaohongshuSearch(`${destinations[0]} 攻略`))
+    for (const stop of stops) add(`${stop} 半日路线`, xiaohongshuSearch(`${stop} 半日路线`))
+  } else {
+    const seasonWord = seasonLabel(season, locale).toLowerCase()
+    for (const place of destinations.slice(0, 2)) {
+      add(
+        seasonWord ? `${place} ${seasonWord} things to do` : `${place} things to do`,
+        xiaohongshuSearch(`${place} ${zhSeason}玩法`),
+      )
+    }
+    if (destinations[0]) add(`${destinations[0]} travel guide`, xiaohongshuSearch(`${destinations[0]} 攻略`))
+    for (const stop of stops) add(`${stop} half-day route`, xiaohongshuSearch(`${stop} 半日路线`))
+  }
   return ideas
 }
 
@@ -180,7 +200,7 @@ function cleanExcerpt(value: string) {
 }
 
 /** Real sources already cited by this trip; saved links win so a manual cover is not duplicated. */
-export function planSourceCards(draft: PlanDraft | null, saved: SavedInspiration[] = []): InspirationSource[] {
+export function planSourceCards(draft: PlanDraft | null, saved: SavedInspiration[] = [], locale: Locale = getStoredLocale()): InspirationSource[] {
   const savedUrls = new Set(saved.map((item) => normalizeUrl(item.url)).filter(Boolean))
   const seen = new Set<string>()
   const cards: InspirationSource[] = []
@@ -194,19 +214,19 @@ export function planSourceCards(draft: PlanDraft | null, saved: SavedInspiration
       key: `plan:${normalized}`,
       title,
       url,
-      platform: inspirationPlatform(url),
+      platform: inspirationPlatform(url, locale),
       excerpt: cleanExcerpt(source.excerpt ?? ''),
     })
   }
   return cards
 }
 
-export function savedSource(item: SavedInspiration): InspirationSource {
+export function savedSource(item: SavedInspiration, locale: Locale = getStoredLocale()): InspirationSource {
   return {
     key: `saved:${item.id}`,
     title: item.title,
     url: item.url,
-    platform: inspirationPlatform(item.url),
+    platform: inspirationPlatform(item.url, locale),
     cover_url: item.cover_url,
   }
 }

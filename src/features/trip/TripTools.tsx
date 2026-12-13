@@ -315,7 +315,7 @@ export function TripTools({ tripId, token, draft, published, problems, mapReques
               {journeyMapEnabled ? <button type="button" className="map-command-btn" onClick={()=>{setSelected(index);setPanel('map');focusPlace({sequence,request:{id:Date.now(),intent:{kind:'place',name:stop.name}}})}}>{stop.name} ↗</button> : <strong>{stop.name}</strong>}
               <small>{stop.date} · {stop.time}</small>
               {transit && <small className="trip-place-endpoints">{points.map((point) => `${point.label}${marker(point)}`).join(' → ')}</small>}
-              {compound && <small className="trip-place-endpoints">{points.map((point) => `${point.label}${marker(point)}`).join('、')}</small>}
+              {compound && <small className="trip-place-endpoints">{points.map((point) => `${point.label}${marker(point)}`).join(getStoredLocale() === 'en' ? ', ' : '、')}</small>}
               {!transit && !compound && allGeneric && <small className="trip-place-state is-neutral">{t('无需地图定位')}</small>}
               {!transit && !compound && !allGeneric && locatedPoints[0]?.precision === 'city' && <small className="trip-place-state">{t('城市参考')}</small>}
               {!transit && !compound && !allGeneric && locatedPoints[0]?.precision === 'entrance' && <small className="trip-place-state">{t('景区入口参考')}</small>}

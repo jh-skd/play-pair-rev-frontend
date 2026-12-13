@@ -61,7 +61,7 @@ export function TripCoverEditor({ tripId, token, remote, onSaved }: { tripId: st
       setError(t('请先选择一张图片。'))
       return
     }
-    const name = sourceType === 'self' ? (sourceName.trim() || '本人拍摄') : sourceName.trim()
+    const name = sourceType === 'self' ? (sourceName.trim() || t('本人拍摄')) : sourceName.trim()
     const url = sourceUrl.trim()
     if (sourceType === 'third_party' && !/^https?:\/\//i.test(url)) {
       setError(t('第三方图片必须填写以 http(s) 开头的原文链接。'))

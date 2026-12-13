@@ -3,7 +3,7 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { MapPin, Maximize2, Minimize2, RefreshCw } from 'lucide-react'
 import type { GlobalPlace, PlanDraft } from '../../domain'
-import { translate as t } from '../../i18n'
+import { getStoredLocale, translate as t } from '../../i18n'
 import { formatClock, formatDateInTimezone } from '../../lib/format'
 import type { MapPoint, MapStatus, MapStop } from './use-trip-map'
 import './TripMap.css'
@@ -150,11 +150,12 @@ export function TripMap({ draft, selected, onSelect, stops, status, pending, des
 }
 
 function precisionLabel(precision: MapPoint['precision']) {
+  const wrap = (label: string) => getStoredLocale() === 'en' ? ` (${label})` : `（${label}）`
   switch (precision) {
-    case 'city': return `（${t('城市参考')}）`
-    case 'entrance': return `（${t('景区入口参考')}）`
-    case 'area': return `（${t('区域参考')}）`
-    case 'unresolved': return `（${t('位置待确认')}）`
+    case 'city': return wrap(t('城市参考'))
+    case 'entrance': return wrap(t('景区入口参考'))
+    case 'area': return wrap(t('区域参考'))
+    case 'unresolved': return wrap(t('位置待确认'))
     default: return ''
   }
 }

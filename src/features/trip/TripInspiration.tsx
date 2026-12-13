@@ -1,10 +1,10 @@
 import { useId, useState, type FormEvent } from 'react'
 import { BookOpenText, ExternalLink, Lightbulb, Plus, Search, Trash2 } from 'lucide-react'
 import type { PlanDraft } from '../../domain'
-import { translate as t } from '../../i18n'
+import { getStoredLocale, translate as t } from '../../i18n'
 import {
   inspirationBrand, isHttpUrl, loadSavedInspiration, normalizeUrl, planSourceCards, saveSavedInspiration,
-  savedSource, searchIdeas, seasonLabels, tripPlaces, tripSeason,
+  savedSource, searchIdeas, seasonLabel, tripPlaces, tripSeason,
   type InspirationSource, type SavedInspiration,
 } from './trip-inspiration'
 import './TripInspiration.css'
@@ -24,10 +24,11 @@ export function TripInspiration({ tripId, draft, onUseReference }: {
   const [error, setError] = useState('')
   const [broken, setBroken] = useState<Set<string>>(() => new Set())
   const id = useId()
+  const locale = getStoredLocale()
   const season = tripSeason(draft?.start_date ?? '')
   const { destinations } = tripPlaces(draft)
-  const sources = planSourceCards(draft, saved)
-  const ideas = searchIdeas(draft)
+  const sources = planSourceCards(draft, saved, locale)
+  const ideas = searchIdeas(draft, locale)
 
   function failCover(key: string) {
     setBroken((current) => new Set(current).add(key))
@@ -73,7 +74,7 @@ export function TripInspiration({ tripId, draft, onUseReference }: {
   }
 
   function sourceCard(item: InspirationSource, removable?: SavedInspiration) {
-    const brand = inspirationBrand(item.url)
+    const brand = inspirationBrand(item.url, locale)
     return <article className="trip-inspiration-card" key={item.key}>
       <div className="trip-inspiration-cover">
         {item.cover_url && !broken.has(item.key)
@@ -101,7 +102,7 @@ export function TripInspiration({ tripId, draft, onUseReference }: {
   return <div className="trip-inspiration">
     <div className="trip-inspiration-head">
       <span><Lightbulb size={16} aria-hidden="true" />{t('旅行灵感')}</span>
-      <small>{[t(seasonLabels[season]), destinations.join(' / ')].filter(Boolean).join(' · ')}</small>
+      <small>{[seasonLabel(season, locale), destinations.join(' / ')].filter(Boolean).join(' · ')}</small>
     </div>
     <p className="trip-board-hint">{t('根据这个行程的目的地、已安排地点和季节整理。')}</p>
 
@@ -132,7 +133,7 @@ export function TripInspiration({ tripId, draft, onUseReference }: {
         </div>
       </form>}
       {saved.length > 0
-        ? <div className="trip-inspiration-list">{saved.map((item) => sourceCard(savedSource(item), item))}</div>
+        ? <div className="trip-inspiration-list">{saved.map((item) => sourceCard(savedSource(item, locale), item))}</div>
         : <p className="trip-board-hint">{t('还没有添加。浏览器无法稳定读取小红书标题和封面，请手动粘贴真实链接。')}</p>}
       <p className="trip-inspiration-note">{t('手动添加的灵感仅保存在当前浏览器，不会同步给其他成员。')}</p>
     </section>

@@ -71,9 +71,9 @@ function ActivityImage({ activity, token, tripId, city, destinations, country }:
 }
 
 function problemText(problem: string) {
-  if (problemMessages[problem]) return problemMessages[problem]
-  if (problem.startsWith('unknown source:')) return '资料引用未找到对应来源'
-  return '计划结构还有一项需要修正'
+  if (problemMessages[problem]) return t(problemMessages[problem])
+  if (problem.startsWith('unknown source:')) return t('资料引用未找到对应来源')
+  return t('计划结构还有一项需要修正')
 }
 
 function groupByDay(activities: PlanActivity[], timeZone?: string): Day[] {
@@ -163,9 +163,12 @@ export function PlanDetail({
       <header className="journey-hero">
         {displayedCover ? <>
           <img className="journey-hero-media" src={displayedCover.dataUrl} alt={draft.title} />
-          {displayedCover.sourceUrl
-            ? <a className="journey-cover-source" href={displayedCover.sourceUrl} target="_blank" rel="noreferrer">{t('行程封面')} · {displayedCover.sourceName}{displayedCover.author ? ` · ${displayedCover.author}` : ''}</a>
-            : <span className="journey-cover-source">{t('行程封面')} · {displayedCover.sourceName}{displayedCover.author ? ` · ${displayedCover.author}` : ''}</span>}
+          {(() => {
+            const coverSource = displayedCover.sourceName === '本人拍摄' ? t('本人拍摄') : displayedCover.sourceName
+            return displayedCover.sourceUrl
+              ? <a className="journey-cover-source" href={displayedCover.sourceUrl} target="_blank" rel="noreferrer">{t('行程封面')} · {coverSource}{displayedCover.author ? ` · ${displayedCover.author}` : ''}</a>
+              : <span className="journey-cover-source">{t('行程封面')} · {coverSource}{displayedCover.author ? ` · ${displayedCover.author}` : ''}</span>
+          })()}
         </> : <MediaImage token={token} tripId={tripId} subjectKey="cover" query={coverDestination(draft.destinations, draft.title) || draft.title} kind="destination" alt={draft.destinations[0] ?? draft.title} className="journey-hero-media" destinations={draft.destinations} country={country} />}
         {tripId && <div className="journey-cover-actions"><TripCoverEditor tripId={tripId} token={token} remote={remoteCover} onSaved={() => setCoverVersion((value) => value + 1)} /></div>}
         <div className="journey-hero-copy">
