@@ -6,7 +6,7 @@ import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist', 'src/api/openapi.d.ts']),
+  globalIgnores(['dist', 'src/api/openapi.d.ts', 'src-tauri/target']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [
