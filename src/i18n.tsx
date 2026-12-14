@@ -167,6 +167,7 @@ const english: Record<string, string> = {
   '补充预算': "Add a budget",
   '已确认地点': "Confirmed places",
   '两站之间，走多久？': "How far is the walk?",
+  '从已定位的地点里选两个，查询步行距离与预计用时。': 'Choose two mapped stops to estimate walking distance and time.',
   '选好起终点，查询实际步行距离与预计用时。': "Choose two places to check walking distance and estimated time.",
   '先搜索并选择两个真实地点，或使用已确认地点。': "Search and choose two real places, or use confirmed places.",
   '起点': "From",

@@ -19,6 +19,12 @@ describe('locale messages', () => {
 })
 
 describe('plan page messages', () => {
+  it('uses the walking card’s exact hint in each locale', () => {
+    const hint = '从已定位的地点里选两个，查询步行距离与预计用时。'
+    expect(translate(hint, 'en')).toBe('Choose two mapped stops to estimate walking distance and time.')
+    expect(translate(hint, 'zh-CN')).toBe(hint)
+  })
+
   it('translates the journey-first labels', () => {
     expect(translate('与 AI 一起修改')).toBe('Edit with AI')
     expect(translate('出发前检查')).toBe('Before you go')

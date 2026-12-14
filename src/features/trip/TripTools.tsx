@@ -279,8 +279,8 @@ export function TripTools({ tripId, token, draft, published, problems, mapReques
       {([['map', '地图'], ['places', '地点总览'], ['itinerary', '行程预览'], ['inspiration', '灵感'], ['notes', '便签']] as const).map(([id, label]) =>
         <button key={id} type="button" className={panel === id ? 'active' : ''} aria-current={panel === id ? 'page' : undefined} onClick={() => setPanel(id)}>{t(label)}</button>)}
     </nav>
-    <div className="trip-tools-content" key={panel}>
-      {panel === 'map' && <>
+    {/* Keep the trip-scoped AMap browsing context alive across workbench tabs. */}
+    {(journeyMapEnabled || panel === 'map') && <div className="trip-tools-content trip-tools-map-pane" hidden={panel !== 'map'}>
         {journeyMapEnabled ? <ConciergeMap pins={pins} center={centre?[centre.longitude,centre.latitude]:undefined} request={placeRequest?.sequence===sequence?placeRequest.request:mapRequest} onPick={setSelected} /> : token && draft ? <TripMap draft={draft} selected={selected} onSelect={setSelected} stops={mapLocations.stops} status={mapLocations.status} pending={mapLocations.pending} destination={mapLocations.destination} retry={mapLocations.retry} /> : <div className="trip-sketch-map" aria-label={t("行程地点分布示意")}>
           <span className="trip-sketch-grid" />
           {stops.map((stop, index) => <button type="button" key={`${index}-${stop.name}`} className={`trip-sketch-pin ${selected === index ? 'selected' : ''}`} style={{ left: `${stop.x}%`, top: `${stop.y}%` }} onClick={() => setSelected(index)} aria-label={getStoredLocale() === 'en' ? `View place: ${stop.name}` : `查看地点：${stop.name}`}>{index + 1}</button>)}
@@ -291,7 +291,8 @@ export function TripTools({ tripId, token, draft, published, problems, mapReques
         {token && draft && locatedPoints.length > 0 && <WalkingSection token={token} points={locatedPoints} />}
         {selected !== null && stops[selected] && <div className="trip-selected-place"><strong>{stops[selected].name}</strong><span>{stops[selected].date} · {stops[selected].time}–{stops[selected].endTime}</span><p>{stops[selected].description}</p><button type="button" className="trip-selected-link" onClick={journeyMapEnabled ? () => setPreview(true) : onOpenPlan}>{t('查看完整行程')}</button></div>}
         {!published && <button className="trip-tools-action" type="button" onClick={onSuggestPlace}>{t("向 AI 提议一个地点 ")}<ArrowRight size={15} /></button>}
-      </>}
+    </div>}
+    {panel !== 'map' && <div className="trip-tools-content" key={panel}>
       {panel === 'places' && <>
         <div className="trip-place-group"><h3>{published ? t('已发布安排') : t('草稿安排')} <span>{stops.length}</span></h3>{stops.length ? stops.map((stop, index) => {
           const points = pointsByStop.get(index) ?? []
@@ -387,7 +388,7 @@ export function TripTools({ tripId, token, draft, published, problems, mapReques
           </form>
         </section>
       </div>}
-    </div>
+    </div>}
     {draft && <button className="trip-tools-action trip-tools-plan-link" type="button" onClick={onOpenPlan}>{published ? t('查看已发布计划') : t('查看完整计划与建议')} <ArrowRight size={15} /></button>}
     {preview && draft && (journeyMapEnabled
       ? <JourneyFilmDialog title={draft.title} rows={mapLocations.stops} timezone={draft.timezone} edition={published ? 'published' : 'draft'} onClose={() => setPreview(false)} />

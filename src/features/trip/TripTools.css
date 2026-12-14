@@ -3,6 +3,8 @@
 .trip-tools-nav button { flex:1; min-width:0; padding:10px 3px; border:0; border-radius:9px; background:transparent; color:#82917d; font:inherit; font-size:12px; white-space:nowrap; cursor:pointer; }
 .trip-tools-nav button:hover { background:#edf3e9; }
 .trip-tools-nav button.active { background:#e6efe0; color:#527149; font-weight:700; }
+.trip-tools-content.trip-tools-map-pane { animation:none; }
+.trip-tools-map-pane[hidden] { display:none; }
 .trip-tools-content { flex:1; min-height:0; overflow-y:auto; padding:22px 20px 28px; animation:trip-panel-in .25s ease-out both; }
 .trip-tools-summary { margin:0 0 20px; padding-bottom:15px; border-bottom:1px solid #e3eadf; font-size:11px; }
 .trip-tools-summary > div { display:flex; justify-content:space-between; gap:12px; margin-top:8px; }
