@@ -1,3 +1,4 @@
+import { mapSubjects } from '../../src/features/trip/trip-map-index'
 import { expect, makeDraft, makePlanning, publishTrip, test, tripA } from './mock-api'
 
 test('a first draft opens on the itinerary plan instead of the chat', async ({ page }) => {
@@ -137,6 +138,87 @@ test('clicking an itinerary place links it to the map selection', async ({ page 
   await expect(tools.locator('.trip-selected-place')).toContainText('杭州湖边')
   await expect(tools.locator('.trip-map-marker')).toHaveCount(2, { timeout: 15_000 })
 })
+
+test('a failed Guangzhou lookup uses a city-scoped POI without presenting it as manually confirmed', async ({ page, mockApi }) => {
+  const plan = makeDraft('广州')
+  plan.activities = [{ ...plan.activities[0], location: 'Shamian Island' }]
+  mockApi.states.set(tripA.id, makePlanning(tripA, { draft: plan, problems: [] }))
+  mockApi.placeResolver = () => null
+  const searches: [string | null, string | null][] = []
+  mockApi.on('GET', '/places', async (route) => {
+    const params = new URL(route.request().url()).searchParams
+    searches.push([params.get('query'), params.get('city')])
+    await route.fulfill({ json: { places: [{ id: 'island-fixture', name: '沙面岛', address: '广州市荔湾区',
+      source: 'amap', coordinate: { longitude: 113.24, latitude: 23.11 } }] } })
+  })
+  await page.goto('/trips/' + tripA.id)
+  const tools = page.getByRole('complementary', { name: '出行规划工具' })
+  await expect(tools.locator('.trip-map-marker')).toHaveCount(1)
+  expect(searches).toEqual([['沙面岛', '440100']])
+  await tools.getByRole('button', { name: '地点总览', exact: true }).click()
+  const item = tools.locator('.trip-place-item').filter({ hasText: 'Shamian Island' })
+  await expect(item).toBeVisible()
+  await expect(item.getByText('已手动确认', { exact: true })).toHaveCount(0)
+  await expect(item.getByRole('button', { name: /手动选点/ })).toHaveCount(0)
+  expect(mockApi.calls.filter(call => call.method === 'PUT' && call.path.includes('/places/'))).toHaveLength(1)
+})
+
+test('manual place selection rejects blank coordinates and keeps input for a failed save and retry', async ({ page, mockApi }) => {
+  const plan = makeDraft('广州')
+  plan.activities = [{ ...plan.activities[0], location: 'Near the hotel' }]
+  mockApi.states.set(tripA.id, makePlanning(tripA, { draft: plan, problems: [] }))
+  const [point] = mapSubjects(plan)
+  const path = `/trips/${tripA.id}/places/${point.key}`
+  const first = mockApi.hold('PUT', path)
+  await page.goto('/trips/' + tripA.id)
+  await page.getByRole('combobox', { name: '语言' }).selectOption('en')
+  const tools = page.getByRole('complementary', { name: 'Trip planning tools' })
+  await tools.getByRole('button', { name: 'Places', exact: true }).click()
+  await tools.getByRole('button', { name: 'Pick location · Near the hotel' }).click()
+  const submit = tools.getByRole('button', { name: 'Use coordinates' })
+  const lat = tools.getByLabel('Latitude', { exact: true })
+  const lon = tools.getByLabel('Longitude', { exact: true })
+  await submit.click()
+  await expect(tools.getByRole('alert')).toHaveText('Enter a valid latitude and longitude.')
+  expect(mockApi.count('PUT', path)).toBe(0)
+  await lat.fill('23.123')
+  await lon.fill('113.234')
+  await submit.click()
+  await expect(submit).toBeDisabled()
+  await first.respond({ error: 'unavailable' }, 503)
+  await expect(tools.getByRole('alert')).toHaveText('Location was not saved. Please try again.')
+  await expect(lat).toHaveValue('23.123')
+  await expect(lon).toHaveValue('113.234')
+  await expect(tools.getByText('Manually confirmed', { exact: true })).toHaveCount(0)
+
+  const retry = mockApi.hold('PUT', path)
+  await submit.click()
+  const body = (await retry.requested).request().postDataJSON()
+  expect(body.manual.coordinate).toEqual({ latitude: 23.123, longitude: 113.234 })
+  await retry.respond({ ...body.manual, subject_key: point.key, label: point.label, kind: point.kind,
+    place_id: body.manual.id, precision: 'exact', confirmed: true, resolved_at: '2026-10-24T08:00:00Z' })
+  await expect(tools.getByText('Manually confirmed', { exact: true })).toBeVisible()
+  await expect(submit).toHaveCount(0)
+  expect(mockApi.count('PUT', path)).toBe(2)
+})
+
+for (const period of ['forecast', 'history'] as const) {
+  test(`English weather shows localized conditions and units for ${period}`, async ({ page, mockApi }) => {
+    const historical = period === 'history'
+    const plan = makeDraft()
+    if (historical) { plan.start_date = '2027-01-12'; plan.end_date = '2027-01-13' }
+    mockApi.states.set(tripA.id, makePlanning(tripA, { draft: plan, problems: [] }))
+    await page.goto('/trips/' + tripA.id)
+    await page.getByRole('combobox', { name: '语言' }).selectOption('en')
+    const tools = page.getByRole('complementary', { name: 'Trip planning tools' })
+    await tools.getByRole('button', { name: 'Notes', exact: true }).click()
+    const rows = tools.locator('.trip-weather-list li')
+    await expect(rows).toHaveCount(2)
+    await expect(rows.first()).toContainText(historical ? 'Partly cloudy' : 'Clear')
+    await expect(rows.last()).toContainText(historical ? '10°C' : '18°C')
+    await expect(rows.last()).toContainText(historical ? 'Light rain · 3.1 mm' : 'Light rain · 2.4 mm')
+  })
+}
 
 test('weather is not shown as trip weather when the trip is outside the forecast range', async ({ page, mockApi }) => {
   const plan = makeDraft('杭州')

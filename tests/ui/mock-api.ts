@@ -2,6 +2,7 @@ import { test as base, expect, type Page, type Route } from '@playwright/test'
 import type { MediaImage, PlanDraft, PlanningState, PublishedPlan, SharedPlan, Trip, TripCover, User } from '../../src/domain'
 
 const testOrigin = 'http://127.0.0.1:5191'
+export const pairedTestOrigin = 'http://127.0.0.1:5217'
 
 const tilePixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
 
@@ -172,6 +173,11 @@ export class MockApi {
     }
     if (method === 'GET' && path === '/users/me') {
       await route.fulfill({ json: testUser })
+      return
+    }
+    if (method === 'GET' && path === '/places' && url.searchParams.get('city') === '440100' && url.searchParams.get('query')?.trim()) {
+      // Unseeded Guangzhou POI searches have no verified match. Tests can supply an explicit provider response via on().
+      await route.fulfill({ json: { places: [] } })
       return
     }
     if (method === 'GET' && path === '/places/global') {
@@ -427,12 +433,12 @@ export const test = base.extend<{ mockApi: MockApi }>({
     const mockApi = new MockApi()
     const pageErrors: string[] = []
     context.on('page', (page) => { page.on('pageerror', (error) => pageErrors.push(error.message)) })
-    await context.addInitScript(({ key, origin }) => {
-      if (location.origin === origin) {
+    await context.addInitScript(({ key, origins }) => {
+      if (origins.includes(location.origin)) {
         sessionStorage.setItem(key, 'mock-ui-session-only')
         localStorage.setItem('playpair.locale.v1', 'zh-CN')
       }
-    }, { key: sessionKey, origin: testOrigin })
+    }, { key: sessionKey, origins: [testOrigin, pairedTestOrigin] })
     // A context-wide catch-all is installed before any page is opened. No API request falls through.
     await context.route('**/*', (route) => mockApi.handle(route))
     await use(mockApi)
